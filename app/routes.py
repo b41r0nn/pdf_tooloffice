@@ -34,6 +34,7 @@ from .services import (
     dividir_por_grupos,
     docx_a_pdf,
     empaquetar_en_zip,
+    estampar_pdf,
     grupos_por_bloques,
     pdf_a_docx,
     pdf_a_xlsx,
@@ -532,6 +533,44 @@ def desbloqueo():
                             detalle=f'casilla de restricciones: {casilla}; {len(resultado)} bytes')
     except Exception as e:
         return error_response('desbloqueo', nombre, tamano, e)
+    finally:
+        eliminar_temporales(ruta)
+
+
+# ── Estampado ─────────────────────────────────────────────────────
+
+@bp.route('/api/estampado', methods=['POST'])
+def estampado():
+    ruta, nombre, tamano = None, 'archivo.pdf', 0
+    try:
+        modo = request.form.get('modo', '')
+        # Recoger opciones según modo
+        if modo == 'marca_agua':
+            opciones = {
+                'modo': modo,
+                'texto': request.form.get('texto', ''),
+                'posicion': request.form.get('posicion', 'diagonal'),
+                'intensidad': request.form.get('intensidad', 'clara'),
+            }
+        else:
+            inicio_raw = request.form.get('inicio', '1')
+            try:
+                inicio = int(inicio_raw)
+            except ValueError:
+                raise ValueError('El número de inicio debe ser un número entero.')
+            opciones = {
+                'modo': modo,
+                'prefijo': request.form.get('prefijo', ''),
+                'inicio': inicio,
+                'posicion': request.form.get('posicion', 'pie_centro'),
+            }
+        ruta, nombre, tamano = recibir_pdf()
+        resultado = estampar_pdf(ruta, opciones)
+        return log_y_enviar('estampado', nombre, tamano, resultado,
+                            f'{nombre_base(nombre)}_estampado.pdf', MIMETYPES['pdf'],
+                            detalle=f'modo={modo}')
+    except Exception as e:
+        return error_response('estampado', nombre, tamano, e)
     finally:
         eliminar_temporales(ruta)
 

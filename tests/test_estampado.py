@@ -139,3 +139,73 @@ def test_posicion_invalida_lanza_error(tmp_path):
     with pytest.raises(ValueError, match='posici'):
         estampar_pdf(ruta, {'modo': 'marca_agua', 'texto': TEXTO_SELLO,
                             'posicion': 'centro_magico', 'intensidad': 'clara'})
+
+
+def _crear_pdf_bytes(paginas=1):
+    with fitz.open() as doc:
+        for _ in range(paginas):
+            doc.new_page().insert_text((72, 100), 'contenido', fontsize=12)
+        return doc.tobytes()
+
+
+def test_endpoint_200_marca_agua(client):
+    resp = client.post('/api/estampado', data={
+        'archivo': (io.BytesIO(_crear_pdf_bytes()), 'doc.pdf'),
+        'modo': 'marca_agua',
+        'texto': TEXTO_SELLO,
+        'posicion': 'diagonal',
+        'intensidad': 'clara',
+    }, content_type='multipart/form-data')
+    assert resp.status_code == 200
+    assert resp.content_type == 'application/pdf'
+    with fitz.open(stream=resp.data) as d:
+        assert TEXTO_SELLO in d[0].get_text()
+
+
+def test_endpoint_200_numeracion(client):
+    resp = client.post('/api/estampado', data={
+        'archivo': (io.BytesIO(_crear_pdf_bytes(paginas=2)), 'doc.pdf'),
+        'modo': 'numeracion',
+        'prefijo': 'TEST-',
+        'inicio': '1',
+        'posicion': 'pie_centro',
+    }, content_type='multipart/form-data')
+    assert resp.status_code == 200
+    with fitz.open(stream=resp.data) as d:
+        assert 'TEST-0001' in d[0].get_text()
+
+
+def test_endpoint_sin_archivo_400(client):
+    resp = client.post('/api/estampado', data={
+        'modo': 'marca_agua', 'texto': TEXTO_SELLO,
+        'posicion': 'diagonal', 'intensidad': 'clara',
+    }, content_type='multipart/form-data')
+    assert resp.status_code == 400
+
+
+def test_endpoint_texto_largo_400(client):
+    resp = client.post('/api/estampado', data={
+        'archivo': (io.BytesIO(_crear_pdf_bytes()), 'doc.pdf'),
+        'modo': 'marca_agua',
+        'texto': 'X' * 81,
+        'posicion': 'diagonal',
+        'intensidad': 'clara',
+    }, content_type='multipart/form-data')
+    assert resp.status_code == 400
+
+
+def test_endpoint_pdf_cifrado_sin_pass(client):
+    # Review Focus #1: PDF cifrado → 400
+    import pymupdf as fz
+    with fz.open() as doc:
+        doc.new_page().insert_text((72, 100), 'x', fontsize=12)
+        datos_cifrados = doc.tobytes(encryption=fz.PDF_ENCRYPT_AES_256,
+                                     user_pw='clave', owner_pw='clave')
+    resp = client.post('/api/estampado', data={
+        'archivo': (io.BytesIO(datos_cifrados), 'cifrado.pdf'),
+        'modo': 'marca_agua',
+        'texto': TEXTO_SELLO,
+        'posicion': 'diagonal',
+        'intensidad': 'clara',
+    }, content_type='multipart/form-data')
+    assert resp.status_code == 400

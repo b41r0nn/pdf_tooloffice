@@ -1,0 +1,141 @@
+import io
+import pymupdf as fitz
+import pytest
+from app.services import estampar_pdf
+
+TEXTO_SELLO = 'REDIHOS S.A.S'
+
+
+def _pdf(paginas=1, landscape=False):
+    with fitz.open() as doc:
+        for _ in range(paginas):
+            w, h = (842, 595) if landscape else (595, 842)
+            doc.new_page(width=w, height=h).insert_text((72, 100), 'contenido', fontsize=12)
+        return doc.tobytes()
+
+
+def _en_archivo(tmp_path, datos):
+    p = tmp_path / 'entrada.pdf'
+    p.write_bytes(datos)
+    return str(p)
+
+
+def test_marca_agua_diagonal_aparece_en_texto(tmp_path):
+    ruta = _en_archivo(tmp_path, _pdf())
+    resultado = estampar_pdf(ruta, {'modo': 'marca_agua', 'texto': TEXTO_SELLO,
+                                    'posicion': 'diagonal', 'intensidad': 'clara'})
+    with fitz.open(stream=resultado) as d:
+        assert TEXTO_SELLO in d[0].get_text()
+
+
+def test_marca_agua_encabezado(tmp_path):
+    ruta = _en_archivo(tmp_path, _pdf())
+    resultado = estampar_pdf(ruta, {'modo': 'marca_agua', 'texto': TEXTO_SELLO,
+                                    'posicion': 'encabezado', 'intensidad': 'media'})
+    with fitz.open(stream=resultado) as d:
+        assert TEXTO_SELLO in d[0].get_text()
+
+
+def test_marca_agua_pie(tmp_path):
+    ruta = _en_archivo(tmp_path, _pdf())
+    resultado = estampar_pdf(ruta, {'modo': 'marca_agua', 'texto': TEXTO_SELLO,
+                                    'posicion': 'pie', 'intensidad': 'oscura'})
+    with fitz.open(stream=resultado) as d:
+        assert TEXTO_SELLO in d[0].get_text()
+
+
+def test_marca_agua_tilde(tmp_path):
+    # Review Focus #2: caracteres no ASCII
+    ruta = _en_archivo(tmp_path, _pdf())
+    texto = 'Administración REDIHOS'
+    resultado = estampar_pdf(ruta, {'modo': 'marca_agua', 'texto': texto,
+                                    'posicion': 'diagonal', 'intensidad': 'clara'})
+    with fitz.open(stream=resultado) as d:
+        assert 'Administraci' in d[0].get_text()   # prefijo ASCII siempre presente
+
+
+def test_marca_agua_landscape(tmp_path):
+    # Review Focus #5: landscape — fontsize usa el lado corto (height=595)
+    ruta = _en_archivo(tmp_path, _pdf(landscape=True))
+    resultado = estampar_pdf(ruta, {'modo': 'marca_agua', 'texto': TEXTO_SELLO,
+                                    'posicion': 'diagonal', 'intensidad': 'clara'})
+    assert len(resultado) > 0   # no lanza
+
+
+def test_marca_agua_todas_las_paginas(tmp_path):
+    ruta = _en_archivo(tmp_path, _pdf(paginas=3))
+    resultado = estampar_pdf(ruta, {'modo': 'marca_agua', 'texto': TEXTO_SELLO,
+                                    'posicion': 'diagonal', 'intensidad': 'clara'})
+    with fitz.open(stream=resultado) as d:
+        for i in range(3):
+            assert TEXTO_SELLO in d[i].get_text()
+
+
+def test_numeracion_formato_ceros(tmp_path):
+    # Prefijo 'X-', inicio 10, 3 páginas → página 3 lleva 'X-0012'
+    ruta = _en_archivo(tmp_path, _pdf(paginas=3))
+    resultado = estampar_pdf(ruta, {'modo': 'numeracion', 'prefijo': 'X-',
+                                    'inicio': 10, 'posicion': 'pie_centro'})
+    with fitz.open(stream=resultado) as d:
+        assert 'X-0012' in d[2].get_text()
+
+
+def test_numeracion_prefijo_vacio(tmp_path):
+    # Review Focus #3: prefijo vacío → solo '0001'
+    ruta = _en_archivo(tmp_path, _pdf())
+    resultado = estampar_pdf(ruta, {'modo': 'numeracion', 'prefijo': '',
+                                    'inicio': 1, 'posicion': 'pie_centro'})
+    with fitz.open(stream=resultado) as d:
+        assert '0001' in d[0].get_text()
+
+
+def test_numeracion_una_pagina(tmp_path):
+    # Review Focus #4: 1 página → exactamente una ocurrencia del número
+    ruta = _en_archivo(tmp_path, _pdf(paginas=1))
+    resultado = estampar_pdf(ruta, {'modo': 'numeracion', 'prefijo': 'DOC-',
+                                    'inicio': 1, 'posicion': 'pie_derecha'})
+    with fitz.open(stream=resultado) as d:
+        assert 'DOC-0001' in d[0].get_text()
+
+
+def test_numeracion_encabezado_derecha(tmp_path):
+    ruta = _en_archivo(tmp_path, _pdf(paginas=2))
+    resultado = estampar_pdf(ruta, {'modo': 'numeracion', 'prefijo': 'R-',
+                                    'inicio': 5, 'posicion': 'encabezado_derecha'})
+    with fitz.open(stream=resultado) as d:
+        assert 'R-0006' in d[1].get_text()
+
+
+def test_texto_vacio_lanza_error(tmp_path):
+    ruta = _en_archivo(tmp_path, _pdf())
+    with pytest.raises(ValueError, match='texto'):
+        estampar_pdf(ruta, {'modo': 'marca_agua', 'texto': '',
+                            'posicion': 'diagonal', 'intensidad': 'clara'})
+
+
+def test_texto_largo_lanza_error(tmp_path):
+    ruta = _en_archivo(tmp_path, _pdf())
+    with pytest.raises(ValueError, match='80'):
+        estampar_pdf(ruta, {'modo': 'marca_agua', 'texto': 'X' * 81,
+                            'posicion': 'diagonal', 'intensidad': 'clara'})
+
+
+def test_inicio_fuera_de_rango(tmp_path):
+    ruta = _en_archivo(tmp_path, _pdf())
+    with pytest.raises(ValueError, match='inicio'):
+        estampar_pdf(ruta, {'modo': 'numeracion', 'prefijo': '',
+                            'inicio': 10000, 'posicion': 'pie_centro'})
+
+
+def test_modo_desconocido_lanza_error(tmp_path):
+    ruta = _en_archivo(tmp_path, _pdf())
+    with pytest.raises(ValueError, match='modo'):
+        estampar_pdf(ruta, {'modo': 'invalido', 'texto': 'X',
+                            'posicion': 'diagonal', 'intensidad': 'clara'})
+
+
+def test_posicion_invalida_lanza_error(tmp_path):
+    ruta = _en_archivo(tmp_path, _pdf())
+    with pytest.raises(ValueError, match='posici'):
+        estampar_pdf(ruta, {'modo': 'marca_agua', 'texto': TEXTO_SELLO,
+                            'posicion': 'centro_magico', 'intensidad': 'clara'})

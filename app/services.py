@@ -926,3 +926,123 @@ def buscar_texto_en_pdf(ruta, texto):
                 if len(resultados) >= MAX_RESULTADOS_BUSQUEDA:
                     return resultados
     return resultados
+
+
+# ── Estampado ──────────────────────────────────────────────────────
+
+_COLORES_INTENSIDAD = {
+    'clara': (0.80, 0.80, 0.80),
+    'media': (0.65, 0.65, 0.65),
+    'oscura': (0.40, 0.40, 0.40),
+}
+
+_MODOS_ESTAMPADO = {'marca_agua', 'numeracion'}
+_POSICIONES_MARCA_AGUA = {'diagonal', 'encabezado', 'pie'}
+_POSICIONES_NUMERACION = {'pie_centro', 'pie_derecha', 'encabezado_derecha'}
+
+
+def estampar_pdf(ruta: str, opciones: dict) -> bytes:
+    """
+    Estampa una marca de agua de texto o numeración Bates en todas las páginas del PDF.
+
+    opciones para marca_agua:
+        texto      (str, 1-80 caracteres)
+        posicion   ('diagonal' | 'encabezado' | 'pie')
+        intensidad ('clara' | 'media' | 'oscura')  — defecto silencioso: 'clara'
+
+    opciones para numeracion:
+        prefijo    (str, máx 40 caracteres)
+        inicio     (int, 1-9999)
+        posicion   ('pie_centro' | 'pie_derecha' | 'encabezado_derecha')
+    """
+    modo = opciones.get('modo', '')
+    if modo not in _MODOS_ESTAMPADO:
+        raise ValueError(
+            'El modo no es válido. Las opciones son: marca de agua o numeración.'
+        )
+
+    if modo == 'marca_agua':
+        texto = opciones.get('texto', '')
+        if not isinstance(texto, str) or not texto:
+            raise ValueError('El texto no puede estar vacío.')
+        if len(texto) > 80:
+            raise ValueError('El texto no puede superar 80 caracteres.')
+        posicion = opciones.get('posicion', '')
+        if posicion not in _POSICIONES_MARCA_AGUA:
+            raise ValueError(
+                'La posición no es válida. Las opciones son: diagonal, encabezado o pie.'
+            )
+        intensidad = opciones.get('intensidad', 'clara')
+        color = _COLORES_INTENSIDAD.get(intensidad, _COLORES_INTENSIDAD['clara'])
+
+    else:  # numeracion
+        inicio = opciones.get('inicio', 1)
+        if not isinstance(inicio, int) or inicio < 1 or inicio > 9999:
+            raise ValueError('El número de inicio debe estar entre 1 y 9999.')
+        prefijo = opciones.get('prefijo', '')
+        if not isinstance(prefijo, str):
+            prefijo = ''
+        if len(prefijo) > 40:
+            raise ValueError('El prefijo no puede superar 40 caracteres.')
+        posicion = opciones.get('posicion', '')
+        if posicion not in _POSICIONES_NUMERACION:
+            raise ValueError(
+                'La posición no es válida. '
+                'Las opciones son: pie_centro, pie_derecha o encabezado_derecha.'
+            )
+
+    with abrir_pdf(ruta) as doc:
+        if modo == 'marca_agua':
+            for page in doc:
+                if posicion == 'diagonal':
+                    cx = page.rect.width / 2
+                    cy = page.rect.height / 2
+                    fontsize = max(12, min(page.rect.width, page.rect.height) * 0.07)
+                    shape = page.new_shape()
+                    shape.insert_text(
+                        (cx - len(texto) * fontsize * 0.28, cy),
+                        texto,
+                        fontsize=fontsize,
+                        color=color,
+                    )
+                    shape.finish(morph=(fitz.Point(cx, cy), fitz.Matrix(45)))
+                    shape.commit(overlay=False)
+                elif posicion == 'encabezado':
+                    rect = fitz.Rect(10, 5, page.rect.width - 10, 25)
+                    page.insert_textbox(
+                        rect, texto, fontsize=10, color=color,
+                        align=fitz.TEXT_ALIGN_CENTER,
+                    )
+                else:  # pie
+                    y0 = page.rect.height - 25
+                    y1 = page.rect.height - 5
+                    rect = fitz.Rect(10, y0, page.rect.width - 10, y1)
+                    page.insert_textbox(
+                        rect, texto, fontsize=10, color=color,
+                        align=fitz.TEXT_ALIGN_CENTER,
+                    )
+
+        else:  # numeracion
+            digitos = max(4, len(str(inicio + doc.page_count - 1)))
+            color_num = (0.20, 0.20, 0.20)
+            for i, page in enumerate(doc):
+                etiqueta = prefijo + str(inicio + i).zfill(digitos)
+                if posicion == 'pie_centro':
+                    y0 = page.rect.height - 25
+                    y1 = page.rect.height - 5
+                    rect = fitz.Rect(10, y0, page.rect.width - 10, y1)
+                    alineacion = fitz.TEXT_ALIGN_CENTER
+                elif posicion == 'pie_derecha':
+                    y0 = page.rect.height - 25
+                    y1 = page.rect.height - 5
+                    rect = fitz.Rect(10, y0, page.rect.width - 10, y1)
+                    alineacion = fitz.TEXT_ALIGN_RIGHT
+                else:  # encabezado_derecha
+                    rect = fitz.Rect(10, 5, page.rect.width - 10, 25)
+                    alineacion = fitz.TEXT_ALIGN_RIGHT
+                page.insert_textbox(
+                    rect, etiqueta, fontsize=9,
+                    color=color_num, align=alineacion,
+                )
+
+        return _guardar(doc)

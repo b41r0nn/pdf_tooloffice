@@ -40,23 +40,53 @@ Las pruebas de JavaScript corren **node desde pytest** (`tests/test_grupos_js.py
 `tests/test_vista_paginas_js.py`); se omiten solas si no hay node. Las de OCR y Camelot se
 omiten fuera de Docker: 3 omitidas es lo normal en Windows.
 
-## Despliegue — NO es `git push`
+## Despliegue — NO es `git push` ni `tar` desde OneDrive
 
 Producción es el contenedor `pdf_tooloffice` en **192.168.1.250:3000**, desde
-`~/pdf_tooloffice` en el servidor. **Esa carpeta no es un repositorio**: se copia por tar.
+`~/pdf_tooloffice` en el servidor. **Esa carpeta no es un repositorio**.
 Acceso por `ssh sysadmin-prod` (llave, nunca contraseña).
 
-1. `tar -czf` excluyendo `.git`, `.superpowers`, `.venv*`, `legacy`, `__pycache__`,
-   `app/uploads/*`, `app/database/*`, `.env`, `test_edit*`, `.pytest_cache`
-2. `scp` a `sysadmin-prod:~/pdf.tgz`
-3. **Etiquetar la imagen actual como punto de retorno**: `docker tag pdf_tooloffice:latest pdf_tooloffice:<versión anterior>`
-4. Extraer y `docker build -t pdf_tooloffice:<nueva> ./app`
-5. **Probar en un contenedor aparte** en `127.0.0.1:3058` antes de tocar nada
-6. Solo entonces: retag a `latest` + `docker compose -f docker-compose.prod.yml up -d`
-7. Verificar por la red y borrar `~/pdf.tgz`
+**⚠️ No usar `tar` desde OneDrive para copiar al servidor**: OneDrive marca los archivos
+como solo-lectura; el tar preserva esos permisos; en Linux los directorios quedan sin
+escritura y el build queda incompleto (templates/ y static/ vacíos → 500 en producción).
+
+**Receta correcta (`docker cp` + `scp`):**
+
+```bash
+# En el servidor — copiar base desde el contenedor corriente
+docker cp pdf_tooloffice:/srv/app/. ~/pdf_deploy/app
+
+# Desde el PC — sobrescribir solo los archivos que cambiaron en el sprint
+scp app/__init__.py app/services.py app/routes.py \
+    sysadmin-prod:~/pdf_deploy/app/
+scp app/templates/index.html          sysadmin-prod:~/pdf_deploy/app/templates/
+scp app/static/css/style.css          sysadmin-prod:~/pdf_deploy/app/static/css/
+scp app/static/js/main.js             sysadmin-prod:~/pdf_deploy/app/static/js/
+```
+
+```bash
+# En el servidor — build, prueba y swap
+docker tag pdf_tooloffice:latest pdf_tooloffice:pre-<versión>   # punto de retorno
+cd ~/pdf_deploy/app && docker build -t pdf_tooloffice:<nueva> .
+
+# Probar en contenedor aparte ANTES de tocar producción
+docker run -d --name pdf_test -p 127.0.0.1:3058:5000 \
+  -v ~/pdf_tooloffice/app/database:/app/database \
+  -v ~/pdf_tooloffice/app/uploads:/app/uploads \
+  --env-file ~/pdf_tooloffice/.env pdf_tooloffice:<nueva>
+curl http://127.0.0.1:3058/health   # debe devolver {"version":"<nueva>",...}
+curl -o /dev/null -w '%{http_code}' http://127.0.0.1:3058/   # debe ser 200
+
+# Si OK: promover a producción
+docker stop pdf_test && docker rm pdf_test
+docker tag pdf_tooloffice:<nueva> pdf_tooloffice:latest
+cd ~/pdf_tooloffice && docker compose -f docker-compose.prod.yml up -d
+curl http://192.168.1.250:3000/health   # verificar por la red
+rm -rf ~/pdf_deploy
+```
 
 **Nunca copiar el `.env` del PC al servidor**: el del servidor tiene su propia contraseña.
-Volver atrás = retag de la imagen anterior a `latest` y `compose up -d`.
+Volver atrás = `docker tag pdf_tooloffice:pre-<versión> pdf_tooloffice:latest` + `compose up -d`.
 
 ## Arquitectura, lo que no se deduce leyendo
 
@@ -99,6 +129,12 @@ ignora la casilla si su paso está escondido.
 corte) y nunca los guarda. Cortar, unir y descartar son operaciones sobre esos conjuntos.
 El invariante que sostiene todo: **la vista y el campo de texto no pueden discrepar**,
 porque el servidor actúa sobre el texto. `refrescar()` es el único que escribe el campo.
+
+## Trampas nuevas del sprint v2.8.0 (Estampar)
+
+- **`Shape.finish(morph=…)` NO rota texto** insertado con `shape.insert_text`. Solo transforma los paths dibujados. Para rotar texto diagonal usar `page.insert_text(..., morph=(pivot, fitz.Matrix(45)))` directamente.
+- **`page.insert_textbox` escribe aunque devuelva negativo**: si el texto no cabe escribe lo que cupo antes de retornar. No llamar dos veces al mismo rect sin revertir. Medir primero con `fitz.get_text_length`.
+- **Páginas con `/Rotate` tienen coordenadas desalineadas**: llamar `page.remove_rotation()` antes de insertar texto en páginas estampadas (desde PyMuPDF 1.22).
 
 ## Trampas que ya nos costaron tiempo
 

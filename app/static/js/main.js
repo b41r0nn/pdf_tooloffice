@@ -778,6 +778,64 @@ document.querySelector('#panel-cifrado .btn-process')?.addEventListener('click',
   }, { baseZip: 'protegidos' });
 });
 
+// ── Estampar (marca de agua / numeración Bates) ───────────────────
+(() => {
+  var sincronizarModoEst = () => {
+    var esNum  = !!document.getElementById('est-modo-num')?.checked;
+    var pasoA  = document.getElementById('est-paso-agua');
+    var pasoN  = document.getElementById('est-paso-num');
+    if (pasoA) pasoA.hidden = esNum;
+    if (pasoN) pasoN.hidden = !esNum;
+    document.getElementById('panel-estampar')
+      ?.querySelector('.result-box')?.classList.remove('visible');
+    var descarga = document.getElementById('panel-estampar')
+      ?.querySelector('.btn-download');
+    if (descarga) descarga.hidden = true;
+  };
+  document.querySelectorAll('input[name="est-modo"]')
+    .forEach(function(r) { r.addEventListener('change', sincronizarModoEst); });
+  window.addEventListener('pageshow', sincronizarModoEst);
+  sincronizarModoEst();
+})();
+
+document.querySelector('#panel-estampar .btn-process')?.addEventListener('click', function() {
+  var panel = document.getElementById('panel-estampar');
+  var items = panel.querySelectorAll('.file-item');
+  if (items.length === 0) { showToast('Sube un archivo PDF'); return; }
+
+  var esNum = !!document.getElementById('est-modo-num')?.checked;
+
+  if (esNum) {
+    var prefijo = document.getElementById('est-prefijo')?.value ?? '';
+    var inicio  = document.getElementById('est-inicio')?.value ?? '1';
+    var posNum  = document.querySelector('input[name="est-pos-num"]:checked')?.value ?? 'pie_centro';
+    procesarTanda(panel, '/api/estampado', function(archivo) {
+      var fd = new FormData();
+      fd.append('archivo',  archivo);
+      fd.append('modo',     'numeracion');
+      fd.append('prefijo',  prefijo);
+      fd.append('inicio',   inicio);
+      fd.append('posicion', posNum);
+      return fd;
+    }, { baseZip: 'numerados' });
+    return;
+  }
+
+  var texto = document.getElementById('est-texto')?.value ?? '';
+  if (!texto.trim()) { showToast('Escribe el texto de la marca de agua'); return; }
+  var posAgua = document.querySelector('input[name="est-pos-agua"]:checked')?.value ?? 'diagonal';
+  var intens  = document.querySelector('input[name="est-intensidad"]:checked')?.value ?? 'clara';
+  procesarTanda(panel, '/api/estampado', function(archivo) {
+    var fd = new FormData();
+    fd.append('archivo',    archivo);
+    fd.append('modo',       'marca_agua');
+    fd.append('texto',      texto);
+    fd.append('posicion',   posAgua);
+    fd.append('intensidad', intens);
+    return fd;
+  }, { baseZip: 'estampados' });
+});
+
 // ── Utilidades ────────────────────────────────────────────────────
 function formatSize(bytes) {
   if (bytes < 1024)           return bytes + ' B';

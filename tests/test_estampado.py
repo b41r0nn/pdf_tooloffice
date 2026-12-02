@@ -209,3 +209,51 @@ def test_endpoint_pdf_cifrado_sin_pass(client):
         'intensidad': 'clara',
     }, content_type='multipart/form-data')
     assert resp.status_code == 400
+
+
+def test_marca_agua_diagonal_es_diagonal(tmp_path):
+    # C1: la marca de agua diagonal debe estar rotada (dir != (1.0, 0.0))
+    ruta = _en_archivo(tmp_path, _pdf())
+    resultado = estampar_pdf(ruta, {'modo': 'marca_agua', 'texto': TEXTO_SELLO,
+                                    'posicion': 'diagonal', 'intensidad': 'clara'})
+    with fitz.open(stream=resultado) as d:
+        bloques = d[0].get_text('dict')['blocks']
+        dirs = [l['dir'] for b in bloques for l in b.get('lines', [])]
+        assert any(abs(d[0]) < 0.99 for d in dirs), 'El texto debe estar rotado'
+
+
+def test_marca_agua_pagina_rotada(tmp_path):
+    # I5: página con rotación 90° debe estamparse correctamente
+    with fitz.open() as doc:
+        p = doc.new_page()
+        p.insert_text((72, 100), 'contenido', fontsize=12)
+        p.set_rotation(90)
+        datos = doc.tobytes()
+    ruta = _en_archivo(tmp_path, datos)
+    resultado = estampar_pdf(ruta, {'modo': 'marca_agua', 'texto': TEXTO_SELLO,
+                                    'posicion': 'diagonal', 'intensidad': 'clara'})
+    with fitz.open(stream=resultado) as d:
+        assert TEXTO_SELLO in d[0].get_text()
+
+
+def test_texto_largo_no_cabe_lanza_error(tmp_path):
+    # I3: página muy estrecha (50pt) + prefijo largo → no cabe ni al 70% → ValueError
+    # Con width=100 el texto envuelve en varias líneas y cabe; con width=50 la caja
+    # resultante tiene 30pt de ancho y 20pt de alto, insuficiente incluso al 70%.
+    with fitz.open() as doc:
+        doc.new_page(width=50, height=500)
+        datos = doc.tobytes()
+    ruta = _en_archivo(tmp_path, datos)
+    with pytest.raises(ValueError, match='cabe'):
+        estampar_pdf(ruta, {'modo': 'numeracion', 'prefijo': 'REDIHOS-2026-ENERO-',
+                            'inicio': 1, 'posicion': 'pie_centro'})
+
+
+def test_numeracion_todas_las_paginas(tmp_path):
+    # I9: la numeración debe aparecer en todas las páginas
+    ruta = _en_archivo(tmp_path, _pdf(paginas=5))
+    resultado = estampar_pdf(ruta, {'modo': 'numeracion', 'prefijo': 'T-',
+                                    'inicio': 1, 'posicion': 'pie_centro'})
+    with fitz.open(stream=resultado) as d:
+        for i in range(5):
+            assert f'T-{str(i + 1).zfill(4)}' in d[i].get_text()

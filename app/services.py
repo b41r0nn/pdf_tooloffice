@@ -10,6 +10,7 @@ página. Si no, se usa un renderizado básico con reportlab.
 
 import io
 import logging
+import math
 import os
 import pathlib
 import re
@@ -941,6 +942,22 @@ _POSICIONES_MARCA_AGUA = {'diagonal', 'encabezado', 'pie'}
 _POSICIONES_NUMERACION = {'pie_centro', 'pie_derecha', 'encabezado_derecha'}
 
 
+def _textbox(page, rect, texto, fontsize, color, align):
+    """
+    Inserta texto en un rectángulo con manejo de desbordamiento.
+    Si el texto no cabe, reintenta con 70 % del tamaño. Si sigue sin caber,
+    lanza ValueError con un mensaje para el usuario.
+    # Nota: caracteres fuera de Latin-1 (ej. «–», «€», «✓») pueden mostrarse
+    # como «?» en la fuente Helvetica integrada. Es comportamiento conocido y
+    # aceptado para sellos de oficina donde esos caracteres son poco probables.
+    """
+    ret = page.insert_textbox(rect, texto, fontsize=fontsize, color=color, align=align)
+    if ret < 0:
+        ret = page.insert_textbox(rect, texto, fontsize=fontsize * 0.7, color=color, align=align)
+    if ret < 0:
+        raise ValueError('El texto no cabe en la página; acórtalo o elige otra posición.')
+
+
 def estampar_pdf(ruta: str, opciones: dict) -> bytes:
     """
     Estampa una marca de agua de texto o numeración Bates en todas las páginas del PDF.
@@ -994,38 +1011,39 @@ def estampar_pdf(ruta: str, opciones: dict) -> bytes:
     with abrir_pdf(ruta) as doc:
         if modo == 'marca_agua':
             for page in doc:
+                if page.rotation:
+                    page.remove_rotation()
                 if posicion == 'diagonal':
-                    cx = page.rect.width / 2
-                    cy = page.rect.height / 2
-                    fontsize = max(12, min(page.rect.width, page.rect.height) * 0.07)
-                    shape = page.new_shape()
-                    shape.insert_text(
-                        (cx - len(texto) * fontsize * 0.28, cy),
+                    cx, cy = page.rect.width / 2, page.rect.height / 2
+                    fs = max(12, min(page.rect.width, page.rect.height) * 0.07)
+                    diagonal = math.hypot(page.rect.width, page.rect.height)
+                    text_len = fitz.get_text_length(texto, fontname='helv', fontsize=fs)
+                    if text_len > 0.9 * diagonal:
+                        fs = fs * (0.9 * diagonal / text_len)
+                    text_len = fitz.get_text_length(texto, fontname='helv', fontsize=fs)
+                    page.insert_text(
+                        (cx - text_len / 2, cy + fs * 0.35),
                         texto,
-                        fontsize=fontsize,
+                        fontsize=fs,
                         color=color,
+                        morph=(fitz.Point(cx, cy), fitz.Matrix(45)),
+                        overlay=True,
                     )
-                    shape.finish(morph=(fitz.Point(cx, cy), fitz.Matrix(45)))
-                    shape.commit(overlay=False)
                 elif posicion == 'encabezado':
                     rect = fitz.Rect(10, 5, page.rect.width - 10, 25)
-                    page.insert_textbox(
-                        rect, texto, fontsize=10, color=color,
-                        align=fitz.TEXT_ALIGN_CENTER,
-                    )
+                    _textbox(page, rect, texto, 10, color, fitz.TEXT_ALIGN_CENTER)
                 else:  # pie
                     y0 = page.rect.height - 25
                     y1 = page.rect.height - 5
                     rect = fitz.Rect(10, y0, page.rect.width - 10, y1)
-                    page.insert_textbox(
-                        rect, texto, fontsize=10, color=color,
-                        align=fitz.TEXT_ALIGN_CENTER,
-                    )
+                    _textbox(page, rect, texto, 10, color, fitz.TEXT_ALIGN_CENTER)
 
         else:  # numeracion
             digitos = max(4, len(str(inicio + doc.page_count - 1)))
             color_num = (0.20, 0.20, 0.20)
             for i, page in enumerate(doc):
+                if page.rotation:
+                    page.remove_rotation()
                 etiqueta = prefijo + str(inicio + i).zfill(digitos)
                 if posicion == 'pie_centro':
                     y0 = page.rect.height - 25
@@ -1040,9 +1058,6 @@ def estampar_pdf(ruta: str, opciones: dict) -> bytes:
                 else:  # encabezado_derecha
                     rect = fitz.Rect(10, 5, page.rect.width - 10, 25)
                     alineacion = fitz.TEXT_ALIGN_RIGHT
-                page.insert_textbox(
-                    rect, etiqueta, fontsize=9,
-                    color=color_num, align=alineacion,
-                )
+                _textbox(page, rect, etiqueta, 9, color_num, alineacion)
 
         return _guardar(doc)

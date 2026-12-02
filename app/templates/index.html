@@ -567,6 +567,7 @@
         <div class="ed-modos" role="tablist" aria-label="Modo de edición">
           <button type="button" class="ed-modo active" data-modo="anotar" role="tab" aria-selected="true">Anotar, firmar y páginas</button>
           <button type="button" class="ed-modo" data-modo="texto" role="tab" aria-selected="false">Corregir texto</button>
+          <button type="button" class="ed-modo" data-modo="censurar" role="tab" aria-selected="false">Censurar</button>
         </div>
         <div class="ed-acciones">
           <button type="button" class="btn-secondary" id="ed-guardar">Guardar cambios</button>
@@ -628,6 +629,55 @@
           </div>
         </div>
       </div>
+
+      <div id="ed-vista-censurar" hidden>
+        <div class="ed-aviso ed-aviso-censura" role="note">
+          ⚠ La censura es permanente e irreversible. Usa <strong>Deshacer</strong> para volver al estado anterior si te equivocas.
+        </div>
+        <div class="ed-buscar-censura">
+          <label for="ed-buscar-texto" class="form-label">Buscar y marcar en todo el documento:</label>
+          <div class="ed-buscar-fila">
+            <input id="ed-buscar-texto" type="text" class="form-input" autocomplete="off"
+                   placeholder="Escribe el texto exacto a censurar" maxlength="200">
+            <button type="button" class="btn-secondary" id="ed-buscar-btn"
+                    aria-label="Buscar texto en el documento y marcar todas las ocurrencias">Buscar</button>
+          </div>
+          <p id="ed-buscar-resultado" aria-live="polite" class="form-hint" hidden></p>
+        </div>
+        <div class="ed-texto-barra">
+          <div class="ed-paginador">
+            <button type="button" class="btn-secondary btn-icono" id="ed-prev-censura" aria-label="Página anterior">‹</button>
+            <span>Pág.</span>
+            <input id="ed-pagina-censura" type="number" min="1" class="ed-pagina-input" aria-label="Número de página">
+            <span>de <span id="ed-total-censura">—</span></span>
+            <button type="button" class="btn-secondary btn-icono" id="ed-next-censura" aria-label="Página siguiente">›</button>
+          </div>
+          <span class="form-hint">Arrastra para marcar una zona a censurar</span>
+        </div>
+        <div id="ed-aviso-censura-pag" class="ed-aviso" hidden></div>
+        <div id="ed-escenario-censura-wrap">
+          <div id="ed-escenario-censura" class="ed-escenario-censura">
+            <img id="ed-img-censura" alt="Página del PDF">
+            <canvas id="ed-canvas-censura"
+                    aria-label="Área de dibujo — arrastra para marcar zonas a censurar"
+                    role="img"></canvas>
+          </div>
+        </div>
+        <div class="ed-censura-pie">
+          <span id="ed-censura-contador" aria-live="polite" class="form-hint"></span>
+          <button type="button" class="btn-secondary" id="ed-censura-borrar-todo"
+                  aria-label="Borrar todas las marcas pendientes">Borrar marcas</button>
+          <label class="check ed-check">
+            <input type="checkbox" id="ed-limpiar-metadata">
+            Limpiar metadatos del documento (autor, título, etc.)
+          </label>
+          <button type="button" class="btn-primary btn-peligro" id="ed-censura-aplicar"
+                  aria-label="Aplicar censura permanente en las zonas marcadas">
+            Aplicar censura
+          </button>
+        </div>
+      </div>
+
     </div>
   </section>
 

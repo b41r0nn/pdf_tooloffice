@@ -30,7 +30,7 @@ from .routes import (
     registrar_log_seguro,
     sanitizar_error,
 )
-from .services import abrir_pdf, aplanar_pdf
+from .services import abrir_pdf, aplanar_pdf, buscar_texto_en_pdf, redactar_pdf, MAX_RESULTADOS_BUSQUEDA
 from .sesiones import SesionEdicion, SesionNoEncontrada, SesionOcupada
 
 log = logging.getLogger(__name__)
@@ -229,3 +229,76 @@ def descargar(sesion_id):
                          download_name=nombre_base(sesion.nombre) + '_editado.pdf')
     except Exception as e:
         return error_response('edicion', sesion.nombre, 0, e)
+
+
+# ── Censura ───────────────────────────────────────────────────────
+
+@bp_edicion.route('/<sesion_id>/paginas/<int:pagina>/dimensiones', methods=['GET'])
+def dimensiones_pagina(sesion_id, pagina):
+    sesion = _sesion(sesion_id)
+    try:
+        with fitz.open(sesion.ruta_actual) as doc:
+            if pagina >= doc.page_count:
+                raise ValueError(f'Página {pagina + 1} fuera de rango (1-{doc.page_count})')
+            page = doc.load_page(pagina)
+            rect = page.rect
+            escaneada = not page.get_text().strip() and bool(page.get_images())
+        return jsonify({'ancho': rect.width, 'alto': rect.height, 'escaneada': escaneada})
+    except ValueError as e:
+        return jsonify({'error': sanitizar_error(str(e))}), 400
+
+
+@bp_edicion.route('/<sesion_id>/censurar', methods=['POST'])
+def censurar(sesion_id):
+    sesion = _sesion(sesion_id)
+    datos = request.get_json(silent=True) or {}
+    try:
+        zonas = datos.get('zonas')
+        limpiar = bool(datos.get('limpiar_metadata', False))
+        if not isinstance(zonas, list) or not zonas:
+            raise ValueError('Se requiere al menos una zona para censurar.')
+        for z in zonas:
+            if not isinstance(z, dict) or 'pagina' not in z or 'bbox' not in z:
+                raise ValueError('Cada zona debe tener "pagina" y "bbox".')
+            if not isinstance(z['pagina'], int) or isinstance(z['pagina'], bool):
+                raise ValueError('"pagina" debe ser un entero.')
+            bbox = z['bbox']
+            if (not isinstance(bbox, list) or len(bbox) != 4
+                    or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                               for v in bbox)):
+                raise ValueError('"bbox" debe ser una lista de 4 números.')
+        with sesion.bloqueo():
+            resultado = redactar_pdf(sesion.ruta_actual, zonas, limpiar_metadata=limpiar)
+            sesion.guardar_version(resultado)
+        paginas_afectadas = len({z['pagina'] for z in zonas})
+        registrar_log_seguro('censura', sesion.nombre, len(resultado), 'exito',
+                             f'{len(zonas)} zona(s) en {paginas_afectadas} página(s); metadata={limpiar}')
+        return jsonify({'ok': True, **_info(sesion)})
+    except (SesionNoEncontrada, SesionOcupada):
+        raise
+    except Exception as e:
+        return error_response('censura', sesion.nombre, 0, e)
+
+
+@bp_edicion.route('/<sesion_id>/buscar', methods=['POST'])
+def buscar_en_sesion(sesion_id):
+    sesion = _sesion(sesion_id)
+    datos = request.get_json(silent=True) or {}
+    try:
+        texto = datos.get('texto', '')
+        if not isinstance(texto, str):
+            raise ValueError('"texto" debe ser texto.')
+        texto = texto.strip()
+        if len(texto) < 2:
+            raise ValueError('El texto de búsqueda debe tener al menos 2 caracteres.')
+        if len(texto) > 200:
+            raise ValueError('El texto de búsqueda no puede superar 200 caracteres.')
+        if any(c < '\x20' for c in texto):
+            raise ValueError('El texto de búsqueda contiene caracteres no válidos.')
+        resultados = buscar_texto_en_pdf(sesion.ruta_actual, texto)
+        truncado = len(resultados) >= MAX_RESULTADOS_BUSQUEDA
+        return jsonify({'resultados': resultados, 'total': len(resultados), 'truncado': truncado})
+    except (SesionNoEncontrada, SesionOcupada):
+        raise
+    except Exception as e:
+        return error_response('buscar', sesion.nombre, 0, e)

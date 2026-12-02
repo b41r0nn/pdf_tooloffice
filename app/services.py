@@ -45,6 +45,7 @@ log = logging.getLogger(__name__)
 NIVELES_COMPRESION = ('baja', 'media', 'alta', 'ultra')
 MODOS_DIVISION = ('todas', 'pares', 'impares')
 MAX_ARCHIVOS_DIVISION = 500
+MAX_RESULTADOS_BUSQUEDA = 500
 MAX_TEXTO_GRUPOS = 10_000
 # Caracteres que se recortan alrededor de cada trozo del texto de grupos: la unión de lo que
 # recortan str.strip() de Python y trim() de JavaScript, más el BOM (U+FEFF) que llega al
@@ -850,3 +851,78 @@ def aplanar_pdf(ruta_pdf):
     with abrir_pdf(ruta_pdf) as doc:
         doc.bake(annots=True, widgets=True)
         return _guardar(doc)
+
+
+# ── Censura ───────────────────────────────────────────────────────
+
+def redactar_pdf(ruta, zonas, limpiar_metadata=False):
+    """
+    Elimina de forma irreversible las zonas indicadas del PDF.
+
+    zonas: lista de dicts {'pagina': int, 'bbox': [x0, y0, x1, y1]}
+    Retorna los bytes del PDF resultante.
+    Lanza ValueError con mensaje en español ante entradas inválidas.
+    """
+    if not zonas:
+        raise ValueError('Se requiere al menos una zona para censurar.')
+
+    with fitz.open(ruta) as doc:
+        num_paginas = doc.page_count
+
+        for z in zonas:
+            num = z['pagina']
+            bbox = z['bbox']
+            if not isinstance(num, int) or num < 0 or num >= num_paginas:
+                raise ValueError(
+                    f'El número de página {num + 1} está fuera de rango '
+                    f'(el documento tiene {num_paginas} página(s)).'
+                )
+            if bbox[2] <= bbox[0]:
+                raise ValueError(
+                    f'La zona de la página {num + 1} tiene coordenadas horizontales inválidas '
+                    f'(x derecha debe ser mayor que x izquierda).'
+                )
+            if bbox[3] <= bbox[1]:
+                raise ValueError(
+                    f'La zona de la página {num + 1} tiene coordenadas verticales inválidas '
+                    f'(y inferior debe ser mayor que y superior).'
+                )
+
+        por_pagina = {}
+        for z in zonas:
+            por_pagina.setdefault(z['pagina'], []).append(z['bbox'])
+
+        for num_pag, bboxes in por_pagina.items():
+            page = doc.load_page(num_pag)
+            for bbox in bboxes:
+                page.add_redact_annot(fitz.Rect(bbox), fill=(0, 0, 0))
+            page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_PIXELS, graphics=0)
+
+        if limpiar_metadata:
+            doc.set_metadata({})
+            doc.del_xml_metadata()
+
+        return doc.tobytes(garbage=3, deflate=True)
+
+
+def buscar_texto_en_pdf(ruta, texto):
+    """
+    Busca texto en todas las páginas del PDF y devuelve las coordenadas de cada ocurrencia.
+
+    Retorna lista de dicts {'pagina': int, 'bbox': [x0, y0, x1, y1]}.
+    Si texto está vacío retorna []. Trunca a MAX_RESULTADOS_BUSQUEDA resultados.
+    """
+    if not texto:
+        return []
+
+    resultados = []
+    with fitz.open(ruta) as doc:
+        for i, pagina in enumerate(doc):
+            for rect in pagina.search_for(texto, quads=False):
+                resultados.append({
+                    'pagina': i,
+                    'bbox': [rect.x0, rect.y0, rect.x1, rect.y1],
+                })
+                if len(resultados) >= MAX_RESULTADOS_BUSQUEDA:
+                    return resultados
+    return resultados

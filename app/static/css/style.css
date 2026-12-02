@@ -64,6 +64,7 @@
   --c-compresion: #B79CFF;  --f-compresion: #6A48D6;
   --c-cifrado:    #FF8FAB;  --f-cifrado:    #BD2D62;
   --c-editar:     #FFE066;  --f-editar:     #856400;
+  --c-censurar:   #C4B5FD;  --f-censurar:   #6B21A8;
 
   --error: #FF6B6B;
 
@@ -127,6 +128,7 @@ body[data-herramienta="conversion"] { --acento: var(--c-conversion); --acento-fu
 body[data-herramienta="compresion"] { --acento: var(--c-compresion); --acento-fuerte: var(--f-compresion); }
 body[data-herramienta="cifrado"]    { --acento: var(--c-cifrado);    --acento-fuerte: var(--f-cifrado); }
 body[data-herramienta="editar"]     { --acento: var(--c-editar);     --acento-fuerte: var(--f-editar); }
+body[data-herramienta="censurar"]  { --acento: var(--c-censurar);  --acento-fuerte: var(--f-censurar); }
 
 ::selection { background: var(--acento); color: var(--tinta-950); }
 
@@ -1007,6 +1009,65 @@ body.modo-ancho { --ancho-max: 1680px; }
   background: var(--acento);
   box-shadow: inset 0 0 0 1px var(--marca);
   color: var(--tinta-950);
+}
+
+/* ── Modo censurar ── */
+.ed-aviso-censura {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--f-censurar) 12%, var(--campo));
+  border: 1px solid color-mix(in srgb, var(--f-censurar) 35%, transparent);
+  color: var(--f-censurar);
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.ed-buscar-censura { margin-bottom: 14px; }
+.ed-buscar-fila { display: flex; gap: 8px; margin-top: 6px; }
+.ed-buscar-fila .form-input { flex: 1; min-width: 0; }
+
+#ed-escenario-censura-wrap { overflow-x: auto; }
+
+.ed-escenario-censura {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+#ed-img-censura {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+#ed-canvas-censura {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  cursor: crosshair;
+  border-radius: 8px;
+}
+
+.ed-censura-pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--relleno);
+}
+
+.btn-peligro {
+  background: var(--f-censurar);
+  color: #fff;
+}
+.btn-peligro:hover { filter: brightness(1.1); }
+
+@media (max-width: 600px) {
+  .ed-buscar-fila { flex-direction: column; }
+  .ed-censura-pie { flex-direction: column; align-items: stretch; }
 }
 
 .ed-acciones {

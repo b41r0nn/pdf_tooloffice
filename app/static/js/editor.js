@@ -38,6 +38,23 @@
   const overlays    = $('ed-overlays');
   const cargando    = $('ed-cargando');
 
+  // ── Referencias del modo censurar ──
+  const vistaCensura    = $('ed-vista-censurar');
+  const imgCensura      = $('ed-img-censura');
+  const canvasCensura   = $('ed-canvas-censura');
+  const inputBuscar     = $('ed-buscar-texto');
+  const btnBuscar       = $('ed-buscar-btn');
+  const lblBuscarRes    = $('ed-buscar-resultado');
+  const inputPaginaC    = $('ed-pagina-censura');
+  const lblTotalC       = $('ed-total-censura');
+  const btnPrevC        = $('ed-prev-censura');
+  const btnNextC        = $('ed-next-censura');
+  const lblContadorC    = $('ed-censura-contador');
+  const btnBorrarTodo   = $('ed-censura-borrar-todo');
+  const chkMetadata     = $('ed-limpiar-metadata');
+  const btnAplicarC     = $('ed-censura-aplicar');
+  const avisoCensuraPag = $('ed-aviso-censura-pag');
+
   if (!zona || !iframe) return;
 
   const estado = {
@@ -46,9 +63,14 @@
     pagina: 0,
     versionVisor: null,    // versión cargada en el visor PDF.js
     versionTexto: null,    // versión/página dibujada en el modo texto
+    versionCensura: null,  // versión/página cargada en el modo censurar
     ocupado: false,
     confirmarDescartar: false,
     confirmarCerrar: false,
+    marcasCensura: [],     // [{pagina, bbox:[x0,y0,x1,y1]}] zonas pendientes de aplicar
+    dibujando: { activo: false, x0: 0, y0: 0, x1: 0, y1: 0 },
+    anchoPdfActual: 595,   // dimensiones en puntos de la página actual en modo censurar
+    altoPdfActual: 842,
   };
 
   // ── Utilidades ──────────────────────────────────────────────────
@@ -69,7 +91,7 @@
     estado.ocupado = v;
     [btnDeshacer, btnGuardar, btnDescargar, btnCerrar].forEach(b => { if (b) b.disabled = v; });
     if (cargando) {
-      cargando.hidden = !v || estado.modo !== 'texto';
+      cargando.hidden = !v || (estado.modo !== 'texto' && estado.modo !== 'censurar');
       const span = cargando.querySelector('span');
       if (span) span.textContent = texto || 'Procesando…';
     }
@@ -125,6 +147,8 @@
     aplicarSesion(datos);
     estado.versionVisor = null;
     estado.versionTexto = null;
+    estado.versionCensura = null;
+    estado.marcasCensura = [];
     tarjetaCarga.hidden = true;
     espacio.hidden = false;
     // Con la pestaña oculta el visor no puede medir la página: se carga al mostrarla.
@@ -154,8 +178,11 @@
     tarjetaCarga.hidden = false;
     overlays.replaceChildren();
     img.removeAttribute('src');
+    imgCensura.removeAttribute('src');
     estado.versionVisor = null;
     estado.versionTexto = null;
+    estado.versionCensura = null;
+    estado.marcasCensura = [];
     const app = visorApp();
     if (app && app.pdfDocument) { try { await app.close(); } catch (e) { /* visor ya cerrado */ } }
     if (s) { try { await api(`/${s.id}`, { method: 'DELETE' }); } catch (e) { /* expirada */ } }
@@ -315,13 +342,18 @@
     });
     vistaAnotar.hidden = modo !== 'anotar';
     vistaTexto.hidden = modo !== 'texto';
+    vistaCensura.hidden = modo !== 'censurar';
     btnGuardar.hidden = modo !== 'anotar';
+    document.body.dataset.herramienta = modo === 'censurar' ? 'censurar' : 'editar';
 
     if (modo === 'anotar') {
+      document.body.dataset.herramienta = 'editar';
       ajustarVisor(true);
       if (estado.versionVisor !== estado.sesion.version) {
         try { await cargarVisor(); } catch (err) { showToast(`Error al abrir el visor: ${err.message}`); }
       }
+    } else if (modo === 'censurar') {
+      await cargarPaginaCensura(estado.pagina);
     } else {
       await cargarPaginaTexto(estado.pagina);
     }
@@ -536,6 +568,7 @@
       setOcupado(false);
     }
     if (estado.modo === 'anotar') await cargarVisor();
+    else if (estado.modo === 'censurar') await cargarPaginaCensura(estado.pagina);
     else await cargarPaginaTexto(estado.pagina);
   }
 
@@ -575,6 +608,221 @@
     cerrarSesion(false);
   }
 
+  // ── Modo censurar ───────────────────────────────────────────────
+  function dpiParaPantallaC(anchoPt) {
+    const ancho = Math.max(320, (vistaCensura.clientWidth || 600) - 24);
+    const dpi = (ancho / anchoPt) * 72 * (window.devicePixelRatio || 1);
+    return Math.round(Math.min(200, Math.max(72, dpi)));
+  }
+
+  function cssToPdf(cssX, cssY) {
+    const w = imgCensura.clientWidth  || canvasCensura.width;
+    const h = imgCensura.clientHeight || canvasCensura.height;
+    return [
+      (cssX / w) * estado.anchoPdfActual,
+      (cssY / h) * estado.altoPdfActual,
+    ];
+  }
+
+  function dibujarCanvas() {
+    const ctx = canvasCensura.getContext('2d');
+    ctx.clearRect(0, 0, canvasCensura.width, canvasCensura.height);
+    const sx = canvasCensura.width  / (imgCensura.clientWidth  || canvasCensura.width);
+    const sy = canvasCensura.height / (imgCensura.clientHeight || canvasCensura.height);
+
+    estado.marcasCensura
+      .filter(m => m.pagina === estado.pagina)
+      .forEach(m => {
+        const cx0 = m.bbox[0] / estado.anchoPdfActual * canvasCensura.width;
+        const cy0 = m.bbox[1] / estado.altoPdfActual  * canvasCensura.height;
+        const cw  = (m.bbox[2] - m.bbox[0]) / estado.anchoPdfActual * canvasCensura.width;
+        const ch  = (m.bbox[3] - m.bbox[1]) / estado.altoPdfActual  * canvasCensura.height;
+        ctx.fillStyle   = 'rgba(200,0,0,0.35)';
+        ctx.fillRect(cx0, cy0, cw, ch);
+        ctx.strokeStyle = 'rgba(180,0,0,0.9)';
+        ctx.lineWidth   = 2;
+        ctx.setLineDash([]);
+        ctx.strokeRect(cx0, cy0, cw, ch);
+      });
+
+    if (estado.dibujando.activo) {
+      const d = estado.dibujando;
+      const x = Math.min(d.x0, d.x1) * sx;
+      const y = Math.min(d.y0, d.y1) * sy;
+      const w = Math.abs(d.x1 - d.x0) * sx;
+      const h = Math.abs(d.y1 - d.y0) * sy;
+      ctx.fillStyle   = 'rgba(200,0,0,0.20)';
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(180,0,0,0.8)';
+      ctx.lineWidth   = 1.5;
+      ctx.setLineDash([6, 3]);
+      ctx.strokeRect(x, y, w, h);
+    }
+  }
+
+  function actualizarContadorCensura() {
+    const n = estado.marcasCensura.length;
+    const p = new Set(estado.marcasCensura.map(m => m.pagina)).size;
+    lblContadorC.textContent = n
+      ? `${n} zona(s) pendiente(s) en ${p} página(s)`
+      : 'Sin marcas pendientes';
+    btnAplicarC.disabled = n === 0;
+  }
+
+  async function cargarPaginaCensura(pagina) {
+    const s = estado.sesion;
+    if (!s) return;
+    pagina = Math.min(Math.max(0, pagina), s.paginas - 1);
+    estado.pagina = pagina;
+    inputPaginaC.value = pagina + 1;
+    inputPaginaC.max = s.paginas;
+    lblTotalC.textContent = s.paginas;
+    btnPrevC.disabled = pagina === 0;
+    btnNextC.disabled = pagina >= s.paginas - 1;
+
+    setOcupado(true, 'Cargando página…');
+    try {
+      const dim = await api(`/${s.id}/paginas/${pagina}/dimensiones`);
+      estado.anchoPdfActual = dim.ancho;
+      estado.altoPdfActual  = dim.alto;
+
+      const dpi = dpiParaPantallaC(dim.ancho);
+      await new Promise((resolve, reject) => {
+        imgCensura.onload  = resolve;
+        imgCensura.onerror = () => reject(new Error('No se pudo cargar la imagen'));
+        imgCensura.src = `${API}/${s.id}/paginas/${pagina}/imagen?dpi=${dpi}&v=${s.version}`;
+      });
+
+      canvasCensura.width  = imgCensura.naturalWidth;
+      canvasCensura.height = imgCensura.naturalHeight;
+      canvasCensura.style.width  = imgCensura.clientWidth  + 'px';
+      canvasCensura.style.height = imgCensura.clientHeight + 'px';
+
+      dibujarCanvas();
+      estado.versionCensura = `${s.version}:${pagina}`;
+
+      avisoCensuraPag.textContent = dim.escaneada
+        ? 'Esta página es una imagen escaneada. La censura tapará la zona visualmente, pero no hay texto real que eliminar del archivo.'
+        : '';
+      avisoCensuraPag.hidden = !dim.escaneada;
+    } catch (err) {
+      showToast(`Error: ${err.message}`);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function buscarYMarcar() {
+    const texto = inputBuscar.value.trim();
+    if (!texto) return;
+    const s = estado.sesion;
+    setOcupado(true, 'Buscando…');
+    try {
+      const datos = await api(`/${s.id}/buscar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texto }),
+      });
+      datos.resultados.forEach(r => estado.marcasCensura.push(r));
+      const npags = new Set(datos.resultados.map(r => r.pagina)).size;
+      let msg = datos.total
+        ? `${datos.total} ocurrencia(s) marcada(s) en ${npags} página(s).`
+        : 'No se encontró el texto en el documento.';
+      if (datos.truncado) msg += ' (resultado parcial: se muestran las primeras ocurrencias)';
+      lblBuscarRes.textContent = msg;
+      lblBuscarRes.hidden = false;
+      actualizarContadorCensura();
+      await cargarPaginaCensura(estado.pagina);
+    } catch (err) {
+      showToast(`Error: ${err.message}`);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function aplicarCensura() {
+    if (!estado.marcasCensura.length) { showToast('No hay zonas marcadas para censurar'); return; }
+    const s = estado.sesion;
+    setOcupado(true, 'Aplicando censura…');
+    try {
+      const resp = await api(`/${s.id}/censurar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ zonas: estado.marcasCensura, limpiar_metadata: chkMetadata.checked }),
+      });
+      estado.marcasCensura = [];
+      estado.versionCensura = null;
+      aplicarSesion(resp);
+      actualizarContadorCensura();
+      await cargarPaginaCensura(estado.pagina);
+      showToast('Censura aplicada ✓');
+    } catch (err) {
+      showToast(`Error: ${err.message}`);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  // ── Canvas — dibujo de rectángulos ───────────────────────────────
+  function offsetEnCanvas(e) {
+    const r = canvasCensura.getBoundingClientRect();
+    const src = e.touches ? e.touches[0] : e;
+    return { x: src.clientX - r.left, y: src.clientY - r.top };
+  }
+
+  canvasCensura.addEventListener('mousedown', e => {
+    if (estado.ocupado) return;
+    const { x, y } = offsetEnCanvas(e);
+    estado.dibujando = { activo: true, x0: x, y0: y, x1: x, y1: y };
+  });
+  canvasCensura.addEventListener('mousemove', e => {
+    if (!estado.dibujando.activo) return;
+    const { x, y } = offsetEnCanvas(e);
+    estado.dibujando.x1 = x;
+    estado.dibujando.y1 = y;
+    dibujarCanvas();
+  });
+  canvasCensura.addEventListener('mouseup', e => {
+    if (!estado.dibujando.activo) return;
+    const { x, y } = offsetEnCanvas(e);
+    estado.dibujando.x1 = x;
+    estado.dibujando.y1 = y;
+    estado.dibujando.activo = false;
+    const [px0, py0] = cssToPdf(Math.min(estado.dibujando.x0, x), Math.min(estado.dibujando.y0, y));
+    const [px1, py1] = cssToPdf(Math.max(estado.dibujando.x0, x), Math.max(estado.dibujando.y0, y));
+    if ((px1 - px0) >= 5 && (py1 - py0) >= 5) {
+      estado.marcasCensura.push({ pagina: estado.pagina, bbox: [px0, py0, px1, py1] });
+      actualizarContadorCensura();
+    }
+    dibujarCanvas();
+  });
+  canvasCensura.addEventListener('touchstart', e => {
+    if (estado.ocupado) return;
+    e.preventDefault();
+    const { x, y } = offsetEnCanvas(e);
+    estado.dibujando = { activo: true, x0: x, y0: y, x1: x, y1: y };
+  }, { passive: false });
+  canvasCensura.addEventListener('touchmove', e => {
+    if (!estado.dibujando.activo) return;
+    e.preventDefault();
+    const { x, y } = offsetEnCanvas(e);
+    estado.dibujando.x1 = x;
+    estado.dibujando.y1 = y;
+    dibujarCanvas();
+  }, { passive: false });
+  canvasCensura.addEventListener('touchend', e => {
+    if (!estado.dibujando.activo) return;
+    estado.dibujando.activo = false;
+    const { x: x1, y: y1 } = estado.dibujando;
+    const [px0, py0] = cssToPdf(Math.min(estado.dibujando.x0, x1), Math.min(estado.dibujando.y0, y1));
+    const [px1, py1] = cssToPdf(Math.max(estado.dibujando.x0, x1), Math.max(estado.dibujando.y0, y1));
+    if ((px1 - px0) >= 5 && (py1 - py0) >= 5) {
+      estado.marcasCensura.push({ pagina: estado.pagina, bbox: [px0, py0, px1, py1] });
+      actualizarContadorCensura();
+    }
+    dibujarCanvas();
+  });
+
   // ── Eventos ─────────────────────────────────────────────────────
   zona.addEventListener('dragover', e => { e.preventDefault(); zona.classList.add('dragover'); });
   zona.addEventListener('dragleave', () => zona.classList.remove('dragover'));
@@ -603,12 +851,28 @@
     if (Number.isFinite(n)) cargarPaginaTexto(n - 1);
   });
 
+  btnPrevC.addEventListener('click', () => cargarPaginaCensura(estado.pagina - 1));
+  btnNextC.addEventListener('click', () => cargarPaginaCensura(estado.pagina + 1));
+  inputPaginaC.addEventListener('change', () => {
+    const n = parseInt(inputPaginaC.value, 10);
+    if (Number.isFinite(n)) cargarPaginaCensura(n - 1);
+  });
+  btnBuscar.addEventListener('click', buscarYMarcar);
+  inputBuscar.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); buscarYMarcar(); } });
+  btnBorrarTodo.addEventListener('click', () => {
+    estado.marcasCensura = [];
+    dibujarCanvas();
+    actualizarContadorCensura();
+  });
+  btnAplicarC.addEventListener('click', aplicarCensura);
+
   let redimension = null;
   window.addEventListener('resize', () => {
     clearTimeout(redimension);
     redimension = setTimeout(() => {
       ajustarVisor(false);
       if (estado.sesion && estado.modo === 'texto' && !vistaTexto.hidden) cargarPaginaTexto(estado.pagina);
+      if (estado.sesion && estado.modo === 'censurar' && !vistaCensura.hidden) cargarPaginaCensura(estado.pagina);
     }, 400);
   });
 
@@ -617,7 +881,11 @@
     asegurarVisor().catch(() => {});
     const s = estado.sesion;
     if (!s || estado.ocupado) return;
-    const pendiente = estado.modo === 'anotar' ? estado.versionVisor !== s.version : !estado.versionTexto;
+    const pendiente = estado.modo === 'anotar'
+      ? estado.versionVisor !== s.version
+      : estado.modo === 'censurar'
+        ? !estado.versionCensura
+        : !estado.versionTexto;
     if (pendiente) cambiarModo(estado.modo, true);
     else ajustarVisor(true);
   });

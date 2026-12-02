@@ -65,6 +65,7 @@
   --c-cifrado:    #FF8FAB;  --f-cifrado:    #BD2D62;
   --c-editar:     #FFE066;  --f-editar:     #856400;
   --c-censurar:   #C4B5FD;  --f-censurar:   #6B21A8;
+  --c-estampar:   #FDE68A;  --f-estampar:   #92400E;
 
   --error: #FF6B6B;
 
@@ -129,6 +130,7 @@ body[data-herramienta="compresion"] { --acento: var(--c-compresion); --acento-fu
 body[data-herramienta="cifrado"]    { --acento: var(--c-cifrado);    --acento-fuerte: var(--f-cifrado); }
 body[data-herramienta="editar"]     { --acento: var(--c-editar);     --acento-fuerte: var(--f-editar); }
 body[data-herramienta="censurar"]  { --acento: var(--c-censurar);  --acento-fuerte: var(--f-censurar); }
+body[data-herramienta="estampar"]  { --acento: var(--c-estampar);  --acento-fuerte: var(--f-estampar); }
 
 ::selection { background: var(--acento); color: var(--tinta-950); }
 
@@ -210,6 +212,7 @@ strong { font-weight: 700; }
 .nav-tab[data-panel="compresion"] { --c: var(--c-compresion); }
 .nav-tab[data-panel="cifrado"]    { --c: var(--c-cifrado); }
 .nav-tab[data-panel="editar"]     { --c: var(--c-editar); }
+.nav-tab[data-panel="estampar"]   { --c: var(--c-estampar); }
 
 .nav-tab::before {
   content: '';

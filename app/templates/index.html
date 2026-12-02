@@ -31,6 +31,9 @@
     <button class="nav-tab" id="tab-conversion" data-panel="conversion" role="tab" aria-selected="false" aria-controls="panel-conversion" tabindex="-1">Convertir</button>
     <button class="nav-tab" id="tab-compresion" data-panel="compresion" role="tab" aria-selected="false" aria-controls="panel-compresion" tabindex="-1">Comprimir</button>
     <button class="nav-tab" id="tab-cifrado" data-panel="cifrado" role="tab" aria-selected="false" aria-controls="panel-cifrado" tabindex="-1">Proteger</button>
+    <button class="nav-tab" id="tab-estampar" data-panel="estampar"
+            role="tab" aria-selected="false"
+            aria-controls="panel-estampar" tabindex="-1">Estampar</button>
     <button class="nav-tab" id="tab-editar" data-panel="editar" role="tab" aria-selected="false" aria-controls="panel-editar" tabindex="-1">Editar</button>
   </nav>
 </header>
@@ -532,6 +535,161 @@
         Descargar de nuevo
       </a>
     </div>
+  </section>
+
+  <!-- ══ ESTAMPAR ════════════════════════════════════════════ -->
+  <section id="panel-estampar" class="panel" role="tabpanel" aria-labelledby="tab-estampar">
+    <header class="panel-header">
+      <h1 class="panel-title" id="est-panel-titulo">Marca de agua</h1>
+      <p  class="panel-desc"  id="est-panel-desc">Stampa texto en todas las páginas del PDF.</p>
+    </header>
+    <ol class="hoja pasos">
+
+      <!-- Paso 1: modo -->
+      <li class="card paso">
+        <h2 class="paso-titulo">¿Qué quieres estampar?</h2>
+        <div class="pill-group" role="radiogroup" aria-label="Tipo de estampado">
+          <div class="pill-option">
+            <input type="radio" name="est-modo" id="est-modo-agua" value="marca_agua" checked autocomplete="off">
+            <label for="est-modo-agua">Marca de agua</label>
+          </div>
+          <div class="pill-option">
+            <input type="radio" name="est-modo" id="est-modo-num" value="numeracion" autocomplete="off">
+            <label for="est-modo-num">Numeración de páginas</label>
+          </div>
+        </div>
+      </li>
+
+      <!-- Paso 2: archivo -->
+      <li class="card paso">
+        <h2 class="paso-titulo">Elige el PDF</h2>
+        <div class="upload-zone">
+          <input type="file" accept=".pdf" multiple
+                 aria-label="Elegir los PDF a estampar">
+          <span class="upload-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <polyline points="9 14 12 11 15 14"/>
+              <line x1="12" y1="11" x2="12" y2="18"/>
+            </svg>
+          </span>
+          <p class="upload-title">Arrastra los archivos aquí o haz clic para buscarlos</p>
+          <p class="upload-sub">Puedes elegir varios a la vez. Hasta 50 MB cada uno.</p>
+        </div>
+        <div class="file-list"></div>
+      </li>
+
+      <!-- Paso 3a: opciones marca de agua -->
+      <li class="card paso" id="est-paso-agua">
+        <h2 class="paso-titulo">Texto de la marca de agua</h2>
+        <div class="form-row">
+          <div class="form-group" style="flex:1">
+            <label class="form-label" for="est-texto">Texto</label>
+            <input type="text" id="est-texto" class="form-input"
+                   placeholder="Ej. REDIHOS S.A.S" maxlength="80"
+                   aria-label="Texto de la marca de agua">
+          </div>
+        </div>
+        <div class="form-row" style="margin-top:.75rem">
+          <div class="form-group">
+            <span class="form-label" id="est-pos-agua-lbl">Posición</span>
+            <div class="pill-group" role="radiogroup" aria-labelledby="est-pos-agua-lbl">
+              <div class="pill-option">
+                <input type="radio" name="est-pos-agua" id="est-pos-diagonal" value="diagonal" checked>
+                <label for="est-pos-diagonal">Diagonal centro</label>
+              </div>
+              <div class="pill-option">
+                <input type="radio" name="est-pos-agua" id="est-pos-encabezado" value="encabezado">
+                <label for="est-pos-encabezado">Encabezado</label>
+              </div>
+              <div class="pill-option">
+                <input type="radio" name="est-pos-agua" id="est-pos-pie" value="pie">
+                <label for="est-pos-pie">Pie</label>
+              </div>
+            </div>
+          </div>
+          <div class="form-group">
+            <span class="form-label" id="est-int-lbl">Intensidad</span>
+            <div class="pill-group" role="radiogroup" aria-labelledby="est-int-lbl">
+              <div class="pill-option">
+                <input type="radio" name="est-intensidad" id="est-int-clara" value="clara" checked>
+                <label for="est-int-clara">Clara</label>
+              </div>
+              <div class="pill-option">
+                <input type="radio" name="est-intensidad" id="est-int-media" value="media">
+                <label for="est-int-media">Media</label>
+              </div>
+              <div class="pill-option">
+                <input type="radio" name="est-intensidad" id="est-int-oscura" value="oscura">
+                <label for="est-int-oscura">Oscura</label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </li>
+
+      <!-- Paso 3b: opciones numeración (oculto por defecto) -->
+      <li class="card paso" id="est-paso-num" hidden>
+        <h2 class="paso-titulo">Configurar la numeración</h2>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="est-prefijo">Prefijo (opcional)</label>
+            <input type="text" id="est-prefijo" class="form-input"
+                   placeholder="Ej. REDIHOS-2026-" maxlength="40"
+                   aria-label="Prefijo de la numeración">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="est-inicio">Número inicial</label>
+            <input type="number" id="est-inicio" class="form-input"
+                   value="1" min="1" max="9999"
+                   aria-label="Número inicial de la numeración">
+          </div>
+        </div>
+        <div class="form-row" style="margin-top:.75rem">
+          <div class="form-group">
+            <span class="form-label" id="est-pos-num-lbl">Posición</span>
+            <div class="pill-group" role="radiogroup" aria-labelledby="est-pos-num-lbl">
+              <div class="pill-option">
+                <input type="radio" name="est-pos-num" id="est-num-pie-c" value="pie_centro" checked>
+                <label for="est-num-pie-c">Pie centro</label>
+              </div>
+              <div class="pill-option">
+                <input type="radio" name="est-pos-num" id="est-num-pie-d" value="pie_derecha">
+                <label for="est-num-pie-d">Pie derecha</label>
+              </div>
+              <div class="pill-option">
+                <input type="radio" name="est-pos-num" id="est-num-enc-d" value="encabezado_derecha">
+                <label for="est-num-enc-d">Encabezado derecha</label>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="form-hint">Ejemplo con prefijo «REDIHOS-2026-» e inicio 1: <strong>REDIHOS-2026-0001</strong></p>
+      </li>
+
+      <!-- Paso 4: procesar -->
+      <li class="card paso">
+        <button type="button" class="btn-process" aria-label="Estampar el PDF">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" width="20" height="20" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <path d="M9 9h1v6H9zM14 9h1v6h-1z"/>
+          </svg>
+          <span>Estampar PDF</span>
+        </button>
+        <div class="progress-wrap" hidden>
+          <div class="progress-bar"><div class="progress-fill"></div></div>
+          <p class="progress-label">Estampando…</p>
+        </div>
+        <div class="result-box" role="status">
+          <p class="result-name"></p>
+          <a class="btn-download" download hidden>Descargar</a>
+        </div>
+      </li>
+
+    </ol>
   </section>
 
   <!-- ══ EDITAR ═════════════════════════════════════════════ -->

@@ -62,6 +62,8 @@ scp app/__init__.py app/services.py app/routes.py \
 scp app/templates/index.html          sysadmin-prod:~/pdf_deploy/app/templates/
 scp app/static/css/style.css          sysadmin-prod:~/pdf_deploy/app/static/css/
 scp app/static/js/main.js             sysadmin-prod:~/pdf_deploy/app/static/js/
+# Un archivo NUEVO también hay que nombrarlo (v2.9.0: app/static/js/firma-imagen.js);
+# si falta, la página carga pero ese script da 404 y sus botones no hacen nada.
 ```
 
 ```bash
@@ -136,6 +138,28 @@ porque el servidor actúa sobre el texto. `refrescar()` es el único que escribe
 - **`page.insert_textbox` escribe aunque devuelva negativo**: si el texto no cabe escribe lo que cupo antes de retornar. No llamar dos veces al mismo rect sin revertir. Medir primero con `fitz.get_text_length`.
 - **Páginas con `/Rotate` tienen coordenadas desalineadas**: llamar `page.remove_rotation()` antes de insertar texto en páginas estampadas (desde PyMuPDF 1.22).
 
+## Firma desde una imagen (v2.9.0), lo que no se deduce leyendo
+
+- **La pestaña «Imagen» del diálogo Firma de PDF.js sí funciona.** Lo que confunde es que
+  reduce la foto a 512 px y la **redibuja como contorno siempre negro**; no admite HEIC y,
+  si el formato no le gusta, culpa a «la conexión de red». Por eso existe `firma-imagen.js`,
+  que conserva el trazo y el color.
+- **La firma entra al visor con un `drop` sintético** sobre `iframe.contentDocument`: el
+  gestor de editores de PDF.js escucha `drop` siempre, y la convierte en un StampEditor
+  centrado en la página visible. `paste` **no** sirve: sus oyentes solo existen con una
+  herramienta de edición activa. El `DataTransfer`, el `File` y el `DragEvent` se crean
+  con los constructores de la ventana del iframe (`win.DataTransfer`…).
+- **Quitar el fondo = dividir por el papel estimado.** Tres decisiones medidas, no gustos:
+  1. La rejilla de papel usa la **mediana 5×5** de los bloques vecinos, no el máximo: el
+     máximo aclaraba las zonas en sombra y dejaba el 4 % del papel a la vista; con 3×3 un
+     trazo de dos bloques de ancho se tomaba por papel.
+  2. Un **suavizado 1-2-1** previo de la luz quita el grano de cámara; la media plana 3×3
+     aclaraba los bordes de un trazo fino de tinta clara.
+  3. Solo cuenta para el recorte lo que tenga **opacidad ≥ 64**: el grano de una esquina
+     en sombra deja motas de ~40 que estiraban el recorte hasta el borde de la foto.
+  Las pruebas (`tests/test_firma_imagen_js.py`) usan imágenes **sintéticas**; si se toca un
+  umbral, medir además con una foto real.
+
 ## Trampas que ya nos costaron tiempo
 
 **PDF.js 6.4.299**
@@ -194,6 +218,9 @@ atribuidos primero a la aplicación y ninguno cierto:**
 7. **Lo que no se puede provocar con archivos de 1 KB se provoca sustituyendo la función
    ya probada.** El ZIP partido en varias partes se verificó reemplazando
    `window.repartirEnPartes` (probada con node) para ejercitar el ENVÍO de las partes.
+8. **Recargar con cambios sin guardar en el visor abre un `beforeunload`** que bloquea
+   la automatización (Playwright se queda en «modal state»). Cierra el navegador y abre
+   otro, o guarda antes de navegar.
 
 Y la regla de fondo: **comprueba la herramienta de medición antes de acusar al código.**
 

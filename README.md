@@ -136,6 +136,8 @@ Visor de Mozilla PDF.js integrado con sus herramientas de edición:
 | Formularios | Los campos rellenables se escriben directamente |
 | Páginas | Panel lateral → seleccionar → *Administrar*: eliminar, copiar, cortar/mover, exportar selección |
 
+**Insertar firma desde una imagen** (recuadro plegable encima del visor, `firma-imagen.js`): se elige la foto o el escaneo de la firma, **Quitar fondo** la deja con fondo transparente (PNG) aunque el papel tenga sombras o manchas, **Ver original** vuelve a la foto sin tocar e **Insertar en el documento** la pone en la página visible como una imagen del visor, que se mueve y redimensiona. Todo ocurre en el navegador, sin dependencias; admite los mismos formatos que la herramienta Imagen (PNG, JPG, WebP, GIF, BMP, AVIF, SVG, ICO; **no HEIC**). A diferencia de la pestaña «Imagen» del diálogo Firma de PDF.js, que reduce la foto a 512 px y la redibuja siempre en negro, aquí se conservan el trazo y el color de la tinta.
+
 **Guardar cambios** sube el resultado como nueva versión (también ocurre solo al descargar o al cambiar de modo).
 
 ### Modo "Editar texto existente" (PyMuPDF)
@@ -321,6 +323,10 @@ Cubren edición de texto (fuente, línea base, vecinos, rotación, tamaño de ar
 ---
 
 ## Changelog
+
+### v2.9.0 — 11 Diciembre 2026
+
+- Editor, modo «Anotar, firmar y páginas»: recuadro **Insertar firma desde una imagen**. Quita el fondo de la foto o el escaneo de una firma (papel blanco, con sombras o con manchas) y la deja como PNG transparente recortado al trazo, conservando el color de la tinta. Se previsualiza, se puede volver al original y solo entra al documento al pulsar «Insertar». Todo en el navegador, sin dependencias nuevas (`app/static/js/firma-imagen.js`, 9 pruebas con node).
 
 ### v2.6.0 — 25 Noviembre 2026
 

@@ -94,6 +94,7 @@
 /* Contexto claro: los recuadros donde se trabaja */
 .hoja,
 .ed-barra,
+.ed-firma,
 #ed-escenario-wrap {
   color-scheme: light;
   --texto:        #0F192D;
@@ -1091,6 +1092,47 @@ body.modo-ancho { --ancho-max: 1680px; }
 }
 
 .ed-ayuda strong { color: var(--texto); }
+
+/* Firma desde una imagen: recuadro plegable sobre el visor (firma-imagen.js) */
+.ed-firma {
+  margin: 0 0 12px;
+  background: var(--campo);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+}
+.ed-firma > summary {
+  padding: 10px 14px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ed-firma > summary:focus-visible { outline: 2px solid var(--marca); outline-offset: 2px; }
+.ed-firma-cuerpo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 4px 14px 14px;
+}
+.ed-firma-controles { flex: 1 1 280px; min-width: 0; }
+.ed-firma-controles .form-input { width: 100%; max-width: 100%; }
+.ed-firma-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ed-firma-botones button:disabled { opacity: 0.5; cursor: not-allowed; }
+.ed-firma-estado { margin: 10px 0 0; font-size: 14px; color: var(--texto-2); }
+/* Cuadros grises de fondo: así se ve qué parte quedó transparente */
+.ed-firma-vista {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 140px;
+  padding: 8px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+  background: repeating-conic-gradient(#D9DEE7 0% 25%, #FFFFFF 0% 50%) 0 0 / 16px 16px;
+}
+.ed-firma-vista[hidden] { display: none; }
+.ed-firma-vista img { max-width: 100%; max-height: 220px; object-fit: contain; }
 
 .ed-visor {
   display: block;

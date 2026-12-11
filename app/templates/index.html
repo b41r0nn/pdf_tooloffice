@@ -764,6 +764,24 @@
           Los formularios se rellenan haciendo clic en los campos. Para borrar, mover o copiar páginas abre
           el panel lateral de páginas. Pulsa <strong>Guardar cambios</strong> antes de cambiar de modo; al descargar se guarda solo.
         </p>
+        <details class="ed-firma">
+          <summary>Insertar firma desde una imagen (quitar el fondo)</summary>
+          <div class="ed-firma-cuerpo">
+            <div class="ed-firma-controles">
+              <label class="form-label" for="fi-input">Foto o escaneo de la firma</label>
+              <input type="file" id="fi-input" class="form-input">
+              <div class="ed-firma-botones">
+                <button type="button" class="btn-secondary" id="fi-quitar" disabled>Quitar fondo</button>
+                <button type="button" class="btn-secondary" id="fi-original" disabled>Ver original</button>
+                <button type="button" class="btn-primary" id="fi-insertar" disabled>Insertar en el documento</button>
+              </div>
+              <p id="fi-estado" class="ed-firma-estado" role="status"></p>
+            </div>
+            <div id="fi-vista" class="ed-firma-vista" hidden>
+              <img id="fi-img" alt="">
+            </div>
+          </div>
+        </details>
         <iframe id="ed-visor" class="ed-visor" title="Visor y editor PDF"
                 data-src="{{ url_for('static', filename='pdfjs/web/viewer.html') }}"
                 data-css="{{ url_for('static', filename='css/visor.css') }}"></iframe>
@@ -869,6 +887,7 @@
 <script src="{{ url_for('static', filename='js/tandas.js') }}"></script>
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 <script src="{{ url_for('static', filename='js/editor.js') }}"></script>
+<script src="{{ url_for('static', filename='js/firma-imagen.js') }}"></script>
 <script src="{{ url_for('static', filename='js/vista-paginas.js') }}"></script>
 </body>
 </html>

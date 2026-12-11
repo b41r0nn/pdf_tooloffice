@@ -4,7 +4,7 @@
 
 ## 1. Resumen
 
-**Qué hace.** Aplicación web de herramientas PDF: unir, dividir (rango, pares/impares, cada N páginas, grupos personalizados con vista de miniaturas), convertir (PDF ↔ Word, PDF ↔ Excel, Word/Excel → PDF, imágenes → PDF, PDF → JPG), comprimir (4 niveles), proteger con contraseña AES-256 y **quitar** contraseña, **estampar** (marca de agua y numeración Bates) y **editar** (anotar/firmar con PDF.js, editar texto existente con PyMuPDF y **censurar** de forma irreversible). Origen del código: `app/__init__.py` define `__version__ = '2.8.0'`.
+**Qué hace.** Aplicación web de herramientas PDF: unir, dividir (rango, pares/impares, cada N páginas, grupos personalizados con vista de miniaturas), convertir (PDF ↔ Word, PDF ↔ Excel, Word/Excel → PDF, imágenes → PDF, PDF → JPG), comprimir (4 niveles), proteger con contraseña AES-256 y **quitar** contraseña, **estampar** (marca de agua y numeración Bates) y **editar** (anotar/firmar con PDF.js, insertar una firma desde una foto quitándole el fondo, editar texto existente con PyMuPDF y **censurar** de forma irreversible). Origen del código: `app/__init__.py` define `__version__ = '2.9.0'`.
 
 **Para quién.** Personas de oficina de REDIHOS **sin perfil técnico**, desde la red interna (`CLAUDE.md`). Todo lo que ve el usuario va en español y escrito para no técnicos. Casos de uso citados en la documentación: comprimir decenas de facturas escaneadas para el contador, partir un escaneo a doble cara en un archivo por documento, quitar la contraseña de un PDF propio.
 
@@ -12,9 +12,9 @@
 
 | Dato | Valor | Fuente |
 | --- | --- | --- |
-| Versión en el código | 2.8.0 | `app/__init__.py:11` |
-| Último commit local | `04d5b92` (2026-12-02) «docs: actualizar CLAUDE.md — receta despliegue y trampas v2.8.0» | `git log` |
-| Producción | contenedor `pdf_tooloffice` en `192.168.1.250:3000`; la memoria del proyecto dice que 2.8.0 se desplegó el 2026-12-02 | memoria `pdf-tooloffice` (no verificado en el servidor por este documento) |
+| Versión en el código | 2.9.0 | `app/__init__.py:11` |
+| Último commit de código | `1c2ad4f` (2026-12-11) merge del PR #5 «Insertar firma desde una imagen quitando el fondo (v2.9.0)» | `git log` |
+| Producción | contenedor `pdf_tooloffice` en `192.168.1.250:3000`, en 2.9.0 desde el 2026-12-11 (verificado con `/health`); punto de retorno `pdf_tooloffice:pre-2.9.0` | `curl http://192.168.1.250:3000/health` |
 | Repositorio | `https://github.com/b41r0nn/pdf_tooloffice` (rama `main`) | `git remote -v` |
 | CI | no hay (`.github/workflows` no existe) | memoria `pdf-tooloffice` |
 | Licencia | CC BY-NC 4.0, solo uso no comercial; PyMuPDF es AGPL-3.0 | `app/__init__.py`, `README.md` |
@@ -76,7 +76,7 @@ pdf_tooloffice/
 │   ├── cleanup.py            # Hilo de limpieza periódica
 │   ├── templates/index.html  # Única página (pestañas por herramienta)
 │   ├── static/{css,js,fonts,icons,pdfjs}
-│   │   └── js/               # main.js, editor.js, grupos.js, vista-paginas.js, tandas.js
+│   │   └── js/               # main.js, editor.js, firma-imagen.js, grupos.js, vista-paginas.js, tandas.js
 │   ├── Dockerfile, .dockerignore, requirements.txt, requirements-dev.txt
 │   ├── uploads/              # temporales y sesiones (volumen; no versionado)
 │   └── database/             # logs.db (volumen; no versionado)
@@ -109,7 +109,7 @@ flowchart LR
 - **Errores:** `ValueError` = culpa del usuario → 400 con el mensaje tal cual; cualquier otra excepción → 500 con texto genérico (`error_response`). Los mensajes de `ValueError` los lee una persona: escríbelos para ella.
 - **Editor:** el documento se sube una vez; `sesiones.py` guarda `meta.json` + `v0001.pdf`, `v0002.pdf`… (hasta 30 versiones, `MAX_VERSIONES`), con bloqueo por archivo `O_EXCL` (válido con varios workers). Id validado con `^[0-9a-f]{32}$`.
 - **Tandas** (Comprimir, Convertir, Proteger): el navegador manda **una petición por archivo** (`procesarTanda` en `main.js`); el ZIP opcional se arma con `/api/empaquetar` y el reparto en partes de 25 MB vive solo en `tandas.js`.
-- **Scripts del navegador:** clásicos con **un único ámbito global** (`grupos.js`, `main.js`, `editor.js`, `vista-paginas.js`, `tandas.js`). Un `const` de nivel superior repetido entre dos mata la página entera.
+- **Scripts del navegador:** clásicos con **un único ámbito global** (`grupos.js`, `main.js`, `editor.js`, `firma-imagen.js`, `vista-paginas.js`, `tandas.js`). Un `const` de nivel superior repetido entre dos mata la página entera.
 - **Sintaxis de grupos (`1-2,3-5,6`) duplicada a propósito** en `services.py` y `grupos.js`; si tocas una, toca la otra (hay pruebas de paridad).
 - **Estáticos:** `?v=<mtime>` automático vía `url_defaults` (excepto `fonts/`).
 - **Cabeceras:** `nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: same-origin`.
@@ -201,7 +201,7 @@ Genera una contraseña real con `python -c "import secrets; print(secrets.token_
      ```
 4. Para pruebas: `pip install -r app/requirements-dev.txt`.
 5. Arranca desde la **raíz** del proyecto: `python run.py` (no `python app/run.py`). Para otros equipos de la red: `FLASK_HOST=0.0.0.0`.
-6. Comprueba: `http://127.0.0.1:5000/health` debe devolver JSON con `"status":"ok"` y `"version":"2.8.0"`; `http://127.0.0.1:5000/` carga la interfaz.
+6. Comprueba: `http://127.0.0.1:5000/health` debe devolver JSON con `"status":"ok"` y `"version":"2.9.0"`; `http://127.0.0.1:5000/` carga la interfaz.
 
 No hay migraciones ni datos iniciales: `logs.db` y las carpetas `uploads/` se crean solas al arrancar. No hay usuarios ni superusuario (la interfaz no tiene login; solo `/admin/logs` pide contraseña).
 
@@ -314,7 +314,7 @@ Español en código, mensajes y commits; **sin dependencias nuevas** (decisión 
 ## Preguntas abiertas
 
 - ¿Qué se hace con la pérdida de cifrado en `_guardar()`? (decisión del dueño, sin resolver).
-- ¿Está de verdad la 2.8.0 en producción? Solo consta en la memoria del proyecto (2026-12-02); este documento no lo verificó contra `http://192.168.1.250:3000/health`.
+- Producción verificada en 2.9.0 el 2026-12-11 contra `http://192.168.1.250:3000/health`.
 - Pruebas: resuelto. `pytest --collect-only` da 294 (237 funciones `def test` más las parametrizadas); la suite no se ejecutó. Ojo: `.venv_test` no tiene pytest instalado (solo pip y greenlet); hay que ejecutar `pip install -r app/requirements-dev.txt` en un venv.
 - ¿Para qué sirve el archivo `Flujo PDF tools` y se puede borrar?
 - ¿Qué carpeta del servidor es la real: `/home/sistemas/pdf_tooloffice` (README) o `~/pdf_tooloffice` (CLAUDE.md)? Se asumen la misma (el usuario es `sistemas`).

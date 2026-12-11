@@ -1,9 +1,9 @@
 # PDF ToolOffice
 
-Aplicación web para manipulación de documentos PDF: unión, división, conversión, compresión, cifrado y **edición** (texto, firmas, imágenes, formularios y páginas).
+Aplicación web para manipulación de documentos PDF: unión, división, conversión, compresión, cifrado (poner y quitar contraseña), **estampado** (marca de agua y numeración) y **edición** (texto, firmas, imágenes, formularios, páginas y censura).
 
-**Versión:** 2.6.0
-**Última actualización:** 25/11/2026
+**Versión:** 2.9.0
+**Última actualización:** 11/12/2026
 **Uso interno bajo licencia de no comercialización:** REPRESENTACIONES Y DISTRIBUCIONES HOSPITALARIAS S.A.S "REDIHOS" - PROYECTO EDUCATIVO
 
 ---
@@ -13,6 +13,7 @@ Aplicación web para manipulación de documentos PDF: unión, división, convers
 - [Inicio rápido](#inicio-rápido)
 - [Configuración](#configuración)
 - [Dividir un PDF](#dividir-un-pdf)
+- [Estampar](#estampar)
 - [Editor de PDF](#editor-de-pdf)
 - [Conversión PDF → Excel / Word](#conversión-pdf--excel--word)
 - [Herramientas libres utilizadas](#herramientas-libres-utilizadas)
@@ -65,12 +66,14 @@ El `docker-compose.yml` está en la raíz del proyecto. Para una imagen sin Libr
 
 Vive en `/home/sistemas/pdf_tooloffice` (no es git: se copia) y usa `docker-compose.prod.yml`: contenedor `pdf_tooloffice`, usuario `app` (uid 1000), `restart: unless-stopped`, puerto `192.168.1.250:3000`, 2 workers, límite de 1,5 GB de RAM y chequeo de salud. El `.env` del servidor es propio (permisos 600) y no se copia desde el PC.
 
-```bash
-# desde el PC (Git Bash), en la carpeta pdf_tooloffice
-tar --force-local -czf /tmp/pdf.tgz --exclude=./.venv_test --exclude=./.venv_wsl --exclude=./legacy     --exclude='__pycache__' --exclude='./app/uploads/*' --exclude='./app/database/*' --exclude=./.env .
-scp /tmp/pdf.tgz sysadmin-prod:~/pdf.tgz
-ssh sysadmin-prod 'cd ~/pdf_tooloffice && tar xzf ~/pdf.tgz && docker compose -f docker-compose.prod.yml up -d --build'
-```
+**No se despliega con `tar` desde OneDrive**: OneDrive deja los archivos de solo lectura, `tar` conserva esos permisos y en el servidor la imagen sale incompleta (`templates/` y `static/` vacíos → error 500). La receta segura, con todos sus comandos, está en `CLAUDE.md` → *Despliegue*. En resumen:
+
+1. En el servidor, copiar la base del contenedor que corre: `docker cp pdf_tooloffice:/srv/app/. ~/pdf_deploy/app`.
+2. Desde el PC, `scp` de **cada** archivo que cambió, incluidos los nuevos.
+3. En el servidor: `docker tag pdf_tooloffice:latest pdf_tooloffice:pre-<versión>` (punto de retorno), `docker build`, probar la imagen en un contenedor aparte en `127.0.0.1:3058` (`/health` y `/`), y si responde, etiquetarla `latest` y `docker compose -f docker-compose.prod.yml up -d`.
+4. Verificar `http://192.168.1.250:3000/health` y borrar `~/pdf_deploy`.
+
+Volver atrás: `docker tag pdf_tooloffice:pre-<versión> pdf_tooloffice:latest` y `docker compose -f docker-compose.prod.yml up -d`.
 
 Acceso: `http://192.168.1.250:3000`. Logs: `docker logs -f pdf_tooloffice`.
 
@@ -118,6 +121,19 @@ Nombres dentro del ZIP: en *Cada N páginas* y *Grupos personalizados* son `nomb
 
 ---
 
+## Estampar
+
+Pestaña **Estampar**: escribe sobre **todas** las páginas del PDF y devuelve `<nombre>_estampado.pdf`.
+
+| Modo | Opciones |
+|---|---|
+| Marca de agua | Texto (1–80 caracteres); posición **diagonal**, **encabezado** o **pie**; intensidad **clara**, **media** u **oscura** |
+| Numeración (Bates) | Prefijo opcional (hasta 40 caracteres, p. ej. `REDIHOS-`), número inicial (1–9999, con ceros a la izquierda) y posición **pie centrado**, **pie a la derecha** o **encabezado a la derecha** |
+
+Las páginas giradas se enderezan antes de estampar para que el texto quede donde se ve. Si el texto no cabe, se reduce de tamaño y, si aun así no cabe, se avisa en vez de cortarlo.
+
+---
+
 ## Editor de PDF
 
 Pestaña **Editar PDF**. El documento se sube una vez y queda en una sesión del servidor con **versiones**: cada cambio guardado crea una versión nueva y el botón **Deshacer** vuelve a la anterior (hasta 30). La sesión se reanuda si se recarga la página y se borra sola tras `EDIT_SESSION_HOURS` sin uso o al pulsar **Cerrar**.
@@ -152,6 +168,16 @@ Clic sobre un texto resaltado, escribir y **Enter** (Esc cancela; vacío + Enter
 Si el texto nuevo no cabe hasta el siguiente texto de la línea, se reduce hasta un 70 % y se avisa. La opción *Al reemplazar* permite mantener el inicio, el final (útil para cifras alineadas a la derecha) o centrar.
 
 Limitaciones: edita una línea a la vez (no reacomoda párrafos); en páginas escaneadas no hay texto real — usa el modo Anotar para escribir encima.
+
+### Modo "Censurar"
+
+Tapa en negro, de forma **permanente**, texto e imágenes: no se pueden copiar ni recuperar del PDF descargado (no es un rectángulo encima, se borra el contenido de debajo).
+
+- **Marcar a mano**: se arrastra sobre la página para dibujar cada zona; se pueden borrar todas antes de aplicar.
+- **Buscar y marcar**: un texto exacto (2–200 caracteres) se marca en todo el documento.
+- **Limpiar metadatos** (opcional): borra autor, título y demás datos del archivo, incluido el XMP.
+
+Al aplicar se crea una versión nueva: **Deshacer** vuelve a la anterior mientras la sesión siga abierta.
 
 ### Descarga
 
@@ -208,8 +234,8 @@ pdf_tooloffice/
 ├── .env                     # Configuración (no versionar)
 ├── app/
 │   ├── __init__.py          # Factory Flask, cabeceras de seguridad, límites
-│   ├── routes.py            # Endpoints de unión, división, conversión, compresión, cifrado, desbloqueo, admin
-│   ├── routes_edicion.py    # API del editor (/api/edicion)
+│   ├── routes.py            # Endpoints de unión, división, conversión, compresión, cifrado, desbloqueo, estampado, admin
+│   ├── routes_edicion.py    # API del editor (/api/edicion), incluida la censura
 │   ├── services.py          # Procesamiento PDF / Office
 │   ├── conversion_excel.py  # PDF → Excel (tablas, datos, OCR) y base del PDF → Word escaneado
 │   ├── edicion_texto.py     # Detección y reemplazo de texto conservando la fuente
@@ -218,15 +244,18 @@ pdf_tooloffice/
 │   ├── cleanup.py           # Limpieza periódica (cada hora)
 │   ├── templates/index.html
 │   ├── static/css, static/pdfjs (PDF.js)
-│   ├── static/js            # main.js, editor.js, grupos.js (lee y valida «1-2,3-5,6»), vista-paginas.js (miniaturas y cortes de Dividir), tandas.js (reparto de una tanda en ZIP que caben en el correo)
+│   ├── static/js            # main.js, editor.js, firma-imagen.js (quita el fondo a la foto de una firma), grupos.js (lee y valida «1-2,3-5,6»), vista-paginas.js (miniaturas y cortes de Dividir), tandas.js (reparto de una tanda en ZIP que caben en el correo)
 │   ├── static/icons         # favicon.ico, icon.svg, apple-touch-icon, íconos 192/512 y manifiesto
 │   ├── static/fonts         # tipografías libres de la interfaz (OFL)
 │   ├── requirements.txt / requirements-dev.txt
 │   └── Dockerfile
-├── tests/                   # pytest (244 pruebas; 3 de OCR/Camelot solo corren dentro de Docker)
+├── tests/                   # pytest (303 pruebas; 3 de OCR/Camelot solo corren dentro de Docker y las de JS piden node)
 │   ├── test_division.py, test_grupos_js.py, test_vista_paginas_js.py   # Dividir: servidor y los dos scripts del navegador
 │   ├── test_empaquetar.py, test_tandas_js.py, test_tandas_ui.py        # Tandas: ZIP del servidor, reparto en el navegador y la casilla
 │   ├── test_desbloqueo.py, test_desbloqueo_ui.py                       # Quitar contraseña: servidor y pantalla
+│   ├── test_estampado.py, test_censura.py                              # Estampar y Censurar
+│   ├── test_firma_imagen_js.py                                         # Quitar el fondo a una firma (node)
+├── docs/superpowers/        # diseños (specs) y planes de cada sprint
 └── legacy/                  # versión anterior (no se usa)
 ```
 
@@ -246,6 +275,7 @@ pdf_tooloffice/
 | `/api/compresion` | POST | `nivel`: baja/media/alta/ultra |
 | `/api/cifrado` | POST | Cifrado AES-256 (`contrasena`, `confirmar`) |
 | `/api/desbloqueo` | POST | Quita la contraseña de un PDF (`archivo`, `contrasena` si la pide, `quitar_restricciones`=`true` para quitar también las de imprimir y copiar). Salida `<nombre>_sin_contrasena.pdf` |
+| `/api/estampado` | POST | `modo`=`marca_agua` (`texto`, `posicion`: diagonal/encabezado/pie, `intensidad`: clara/media/oscura) o `numeracion` (`prefijo`, `inicio`, `posicion`: pie_centro/pie_derecha/encabezado_derecha). Salida `<nombre>_estampado.pdf` |
 | `/api/empaquetar` | POST | ZIP con los resultados de una tanda (`archivos[]` PDF/XLSX/DOCX, `nombre` del ZIP). No recomprime: el peso del ZIP es el de su contenido |
 | `/api/edicion` | POST | Crea sesión de edición (`archivo`, `contrasena` opcional) |
 | `/api/edicion/<id>` | GET / DELETE | Info / cerrar sesión |
@@ -256,6 +286,9 @@ pdf_tooloffice/
 | `/api/edicion/<id>/version` | POST | Guarda el PDF anotado por el visor |
 | `/api/edicion/<id>/deshacer` | POST | Vuelve a la versión anterior |
 | `/api/edicion/<id>/descargar` | GET | Descarga (`aplanar=1` fija anotaciones) |
+| `/api/edicion/<id>/paginas/<n>/dimensiones` | GET | Tamaño de la página en puntos (para marcar zonas) |
+| `/api/edicion/<id>/censurar` | POST (JSON) | `zonas`: lista de `{pagina, bbox}`; `limpiar_metadata` opcional. Crea una versión nueva |
+| `/api/edicion/<id>/buscar` | POST (JSON) | `texto` (2–200 caracteres): devuelve las zonas donde aparece |
 | `/admin/logs` | GET | Logs en HTML (header `X-Admin-Password`) |
 | `/admin/logs/export` | GET | Logs en Excel (header `X-Admin-Password`) |
 
@@ -305,7 +338,7 @@ pip install -r app/requirements-dev.txt
 python -m pytest
 ```
 
-Cubren edición de texto (fuente, línea base, vecinos, rotación, tamaño de archivo, páginas que comparten fuente), la división en bloques y grupos, el desbloqueo de PDF, las tandas de varios archivos (el ZIP del servidor, el reparto por el tope del correo y la casilla en la pantalla), sesiones (versiones, bloqueo, traversal, expiración), todas las operaciones y la seguridad del panel admin. Los scripts del navegador se prueban con Node cuando está instalado.
+Son 303 (en Windows se omiten 3, las de OCR y Camelot; en la imagen de Docker se omiten las de JavaScript, que no trae node). Cubren edición de texto (fuente, línea base, vecinos, rotación, tamaño de archivo, páginas que comparten fuente), la división en bloques y grupos, el desbloqueo de PDF, el estampado, la censura, el quitado de fondo de una firma, las tandas de varios archivos (el ZIP del servidor, el reparto por el tope del correo y la casilla en la pantalla), sesiones (versiones, bloqueo, traversal, expiración), todas las operaciones y la seguridad del panel admin. Los scripts del navegador se prueban con Node cuando está instalado.
 
 ---
 
@@ -327,6 +360,14 @@ Cubren edición de texto (fuente, línea base, vecinos, rotación, tamaño de ar
 ### v2.9.0 — 11 Diciembre 2026
 
 - Editor, modo «Anotar, firmar y páginas»: recuadro **Insertar firma desde una imagen**. Quita el fondo de la foto o el escaneo de una firma (papel blanco, con sombras o con manchas) y la deja como PNG transparente recortado al trazo, conservando el color de la tinta. Se previsualiza, se puede volver al original y solo entra al documento al pulsar «Insertar». Todo en el navegador, sin dependencias nuevas (`app/static/js/firma-imagen.js`, 9 pruebas con node).
+
+### v2.8.0 — 2 Diciembre 2026
+
+- Pestaña **Estampar**: marca de agua de texto (diagonal, encabezado o pie, con tres intensidades) y numeración Bates con prefijo y ceros a la izquierda, en todas las páginas. Endpoint `/api/estampado`.
+
+### v2.7.0 — 2 Diciembre 2026
+
+- Editor, modo **Censurar**: borrado irreversible de zonas marcadas a mano o encontradas buscando un texto, con opción de limpiar los metadatos. Endpoints `/api/edicion/<id>/censurar`, `/buscar` y `/paginas/<n>/dimensiones`.
 
 ### v2.6.0 — 25 Noviembre 2026
 

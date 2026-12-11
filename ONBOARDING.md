@@ -20,7 +20,7 @@
 | Licencia | CC BY-NC 4.0, solo uso no comercial; PyMuPDF es AGPL-3.0 | `app/__init__.py`, `README.md` |
 | Dueño / único desarrollador | Bairon Nicolás Calle Rivera (`b41r0nn`) | `app/__init__.py`, handoff |
 
-> Ojo: el `README.md` está **desactualizado** (dice v2.6.0 y no menciona Censurar ni Estampar). Para el estado real manda el código y `CLAUDE.md`. Ver sección 9.
+> El `README.md` se puso al día el 2026-12-11 (v2.9.0, Estampar, Censurar, receta de despliegue segura). Si discrepa del código, manda el código.
 
 ## 2. Stack y versiones
 
@@ -60,7 +60,7 @@ pdf_tooloffice/
 ├── docker-compose.yml        # Desarrollo/local, proyecto "app", contenedor app-web-1, puerto 5000
 ├── docker-compose.prod.yml   # Producción, contenedor pdf_tooloffice, 192.168.1.250:3000
 ├── CLAUDE.md                 # Cómo trabajar aquí (LEER PRIMERO)
-├── README.md                 # Qué hace + changelog (desactualizado desde v2.6.0)
+├── README.md                 # Qué hace + changelog (al día en v2.9.0)
 ├── AUDITORIA_2026-10.md      # Auditoría de seguridad/bugs de octubre 2026 (histórico)
 ├── ANALISIS_PROFUNDO_PDF_TOOLS.md  # Foto de abril 2026 (v1.x), NO es el estado actual
 ├── DISENO_DIVISION_BLOQUES.md      # Diseño de la v2.4.0 (dividir en bloques)
@@ -273,7 +273,7 @@ curl http://192.168.1.250:3000/health
 git ls-files --eol
 ```
 
-- **Despliegue:** receta completa en `CLAUDE.md` («Despliegue — NO es `git push` ni `tar` desde OneDrive»). El `README.md` aún muestra una receta con `tar` que `CLAUDE.md` desaconseja: seguir `CLAUDE.md`.
+- **Despliegue:** receta completa en `CLAUDE.md` («Despliegue — NO es `git push` ni `tar` desde OneDrive»). El `README.md` la resume con los mismos pasos.
 - **Pruebas:** no hay CI; la cadena es suite verde → push + PR → merge → despliegue. Se corre en dos entornos que se complementan: Windows omite 3 (OCR y Camelot) y la imagen Docker omite las de JS (no trae `node`). `python -m pytest --collect-only -q` recoge hoy 294 pruebas (coincide con la memoria: 291 + 3 omitidas en Windows, al 2026-12-02). Para correr las 3 de Windows dentro de la imagen: `docker run --rm --user root -v ~/pdf_tooloffice:/src:ro --entrypoint sh pdf_tooloffice:<tag> -c "cp -r /src /work && cd /work && pip install -q pytest && python -m pytest -q"`.
 - **Lint:** no hay configuración de linter en el repo (`no documentado`).
 - **Respaldos:** `sudo bash ~/pdf_respaldo.sh` en el servidor (pendiente de ejecutar; ver sección 4).
@@ -292,7 +292,6 @@ Español en código, mensajes y commits; **sin dependencias nuevas** (decisión 
 | Bug `_textbox()` (v2.8.1 prevista) | Doble escritura cuando el texto cabe parcialmente a 10 pt y completo a 7 pt. Fix: medir antes con `get_text_length` o hacer dry-run. **Sigue presente en el código** | memoria `pdf-tooloffice`, `app/services.py:945` |
 | Caracteres fuera de Latin-1 en estampar | Pueden salir como `?` con Helvetica integrada; aceptado por ahora | comentario en `_textbox` |
 | Sin pruebas de la mitad asíncrona de `vista-paginas.js` | La guarda de generación (carga lenta vs PDF reemplazado) solo tiene verificación manual | memoria, handoff §11 |
-| README desactualizado | Dice v2.6.0 y 244 pruebas; no documenta Censurar (v2.7.0) ni Estampar (v2.8.0), ni `/api/estampado`, ni los endpoints `censurar`/`buscar`; conserva la receta de despliegue con `tar` | `README.md` frente a `app/__init__.py` |
 | `CLAUDE.md` con comando de prueba inconsistente | El ejemplo de `docker run` de prueba monta `/app/database` y `/app/uploads`, pero la imagen usa `/srv/app/...` | `CLAUDE.md` frente a `docker-compose.prod.yml` |
 | Menores aparcados en v2.6.0 | En una tanda con fallos se pierde el resumen de pesos; el icono verde sale aunque no se procese ninguno; la prueba del encabezado solo mira el JS; ids `paso-poner`/`paso-quitar` sin prefijo `cif-`; `/api/desbloqueo` sin límite de intentos | handoff §10 |
 | Sin autenticación ni límite de peticiones en la interfaz | Aceptable solo en red interna; recomendado HTTPS con proxy inverso | `AUDITORIA_2026-10.md`, `README.md` |
